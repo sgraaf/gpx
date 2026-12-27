@@ -5,13 +5,15 @@ from __future__ import annotations
 import datetime as dt
 from abc import abstractmethod
 from decimal import Decimal
-from itertools import pairwise
+from itertools import accumulate, pairwise
 from typing import TYPE_CHECKING, Any
 
 from .utils import build_geo_feature
 from .waypoint import Waypoint
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from .types import Latitude, Longitude
     from .waypoint import Waypoint
 
@@ -92,6 +94,24 @@ class PointsMixin:
     def total_distance(self) -> float:
         """The total distance (in metres)."""
         return sum(prev.distance_to(point) for prev, point in pairwise(self._points))
+
+    def _distance_steps(self) -> Iterator[float]:
+        """Yield one distance per point, starting with zero for the first point."""
+        points = self._points
+        if points:
+            yield 0.0
+        for prev, point in pairwise(points):
+            yield prev.distance_to(point)
+
+    @property
+    def cumulative_distances(self) -> list[float]:
+        """The distance travelled in metres at each point, starting at zero.
+
+        Empty routes, tracks and segments return an empty list. On a track,
+        the first point of each new segment carries forward the distance
+        reached in the previous segment, excluding the gap between them.
+        """
+        return list(accumulate(self._distance_steps()))
 
     @property
     def total_duration(self) -> dt.timedelta:

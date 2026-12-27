@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from gpx import GPX, Track, TrackSegment, from_string
+from gpx import GPX, Route, Track, TrackSegment, from_string
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 VALID_FIXTURES_DIR = FIXTURES_DIR / "valid"
@@ -40,6 +40,17 @@ class TestTrackStatistics:
         distance = track.total_distance
         assert distance > 0
         assert isinstance(distance, float)
+
+    def test_track_cumulative_distances(self, multi_segment_gpx: GPX) -> None:
+        """Carry the running distance across gaps, including empty and short segments."""
+        first, last = multi_segment_gpx.trk[0].trkseg
+        single = TrackSegment(trkpt=[first[0]])
+        track = Track(trkseg=[first, TrackSegment(), single, last])
+        distance = first.total_distance
+        assert single.cumulative_distances == [0.0]
+        assert track.cumulative_distances == pytest.approx(
+            [0.0, distance, distance, distance, distance + last.total_distance]
+        )
 
     def test_track_total_duration(self, track_gpx: GPX) -> None:
         """Test track total duration calculation."""
@@ -265,6 +276,17 @@ class TestTrackSegmentStatistics:
         assert distance > 0
         assert isinstance(distance, float)
 
+    def test_segment_cumulative_distances(self, segment: TrackSegment) -> None:
+        """Keep one distance per point even at a stop with missing metadata."""
+        start, stop, end = segment[:3]
+        stop.ele = None
+        stop.time = None
+        segment = TrackSegment(trkpt=[start, stop, stop, end])
+        distance = start.distance_to(stop)
+        assert segment.cumulative_distances == pytest.approx(
+            [0.0, distance, distance, distance + stop.distance_to(end)]
+        )
+
     def test_segment_total_duration(self, segment: TrackSegment) -> None:
         """Test segment total duration calculation."""
         duration = segment.total_duration
@@ -373,6 +395,14 @@ class TestRouteStatistics:
         distance = route.total_distance
         assert distance > 0
         assert isinstance(distance, float)
+
+    def test_route_cumulative_distances(self, route_gpx: GPX) -> None:
+        """Measure distance along the route even when it returns to the start."""
+        start, turn = route_gpx.rte[0][:2]
+        route = Route(rtept=[start, turn, start])
+        assert route.cumulative_distances == pytest.approx(
+            [0.0, start.distance_to(turn), route.total_distance]
+        )
 
     def test_route_total_duration(self, route_gpx: GPX) -> None:
         """Test route total duration calculation."""
@@ -553,6 +583,12 @@ class TestBoundsProperties:
 
 class TestEdgeCaseStatistics:
     """Tests for edge cases in statistics calculations."""
+
+    def test_empty_cumulative_distances(self) -> None:
+        assert Route().cumulative_distances == []
+        assert TrackSegment().cumulative_distances == []
+        assert Track().cumulative_distances == []
+        assert Track(trkseg=[TrackSegment()]).cumulative_distances == []
 
     def test_track_no_duration_avg_speed_zero(self) -> None:
         """Test average speed is zero when duration is zero."""

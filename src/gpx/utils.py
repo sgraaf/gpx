@@ -297,7 +297,7 @@ def _parse_list_elements(
     items = []
     for child in element.findall(_ns_tag(field_name, element)):
         if has_from_xml(item_type):
-            items.append(item_type.from_xml(child))  # type: ignore[attr-defined, ty:unresolved-attribute]
+            items.append(item_type.from_xml(child))  # type: ignore[attr-defined, ty:missing-attribute]
         else:
             items.append(item_type(child.text) if child.text else None)
     return items
@@ -339,7 +339,7 @@ def _parse_single_element(
     if child is None:
         return None
     if has_from_xml(value_type):
-        return value_type.from_xml(child)  # type: ignore[attr-defined, ty:unresolved-attribute]
+        return value_type.from_xml(child)  # type: ignore[attr-defined, ty:missing-attribute]
     # Non-string values (numbers, times, etc.) ignore surrounding whitespace,
     # matching the XML Schema whitespace handling of their types.
     text = child.text if value_type is str else (child.text or "").strip()
