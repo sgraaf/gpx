@@ -14,9 +14,12 @@ The **third number** is for emergencies when we need to start branches for older
 
 - Support for Python 3.15.
 - `cumulative_distances` on routes, track segments and tracks gives the distance in metres at each point, excluding gaps between track segments.
+- `crop_at_distance()` crops each route and track at a cumulative distance, while `split_at_distances()` splits routes and track segments at absolute distances or percentages without losing legs at the boundaries.
+- `gpx edit` exposes these operations through `--crop-at-distance` and the repeatable, mutually exclusive `--split-at-distance` and `--split-at-percentage` options.
 
 ### Fixed
 
+- Keep `total_distance` consistent with the final `cumulative_distances` entry, so distance cropping and splitting at a track's reported total retain its complete point structure.
 - Simplify short tracks and routes crossing the antimeridian using the local longitude displacement, so collinear points near ±180° are removed correctly while significant bends are preserved.
 - Round the coordinates and elevations of `reduce_precision()` in decimal arithmetic, so values that are exactly halfway between two results are rounded based on their decimal value and not on the binary float they are converted to.
 - Average the coordinates and elevations of `smooth()` in decimal arithmetic, so smoothed points are the exact decimal mean of their neighbours instead of a value with binary floating point artifacts.

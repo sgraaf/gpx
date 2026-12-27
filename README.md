@@ -353,6 +353,7 @@ import datetime as dt
 
 from gpx import (
     crop,
+    crop_at_distance,
     filter_points,
     merge,
     read_gpx,
@@ -362,6 +363,7 @@ from gpx import (
     simplify,
     smooth,
     split,
+    split_at_distances,
     strip_extensions,
     strip_metadata,
     trim,
@@ -372,6 +374,9 @@ gpx = read_gpx("path/to/file.gpx")
 
 # Crop to a geographic bounding box
 cropped = crop(gpx, min_lat=52.0, max_lat=53.0, min_lon=4.0, max_lon=5.0)
+# Crop each route/track after 20 km (waypoints are unchanged)
+distance_cropped = crop_at_distance(gpx, max_distance=20_000)
+
 
 # Trim to a date/time range
 trimmed = trim(gpx, start=dt.datetime(2024, 1, 1, 10, 0, 0, tzinfo=dt.UTC))
@@ -391,6 +396,9 @@ with_elevation = filter_points(gpx, lambda point: point.ele is not None)
 
 # Split track segments at time and/or distance gaps
 split_gpx = split(gpx, time_gap=dt.timedelta(minutes=10))
+# Split each route/track into 5% warm-up, 92% exercise and 3% cool-down
+plan_split = split_at_distances(gpx, percentages=[5, 97])
+
 
 # Simplify tracks and routes (Ramer-Douglas-Peucker, tolerance in metres; handles antimeridian crossings)
 simplified = simplify(gpx, tolerance=10.0)
@@ -457,10 +465,13 @@ gpx info --json path/to/file.gpx  # Output as JSON
 # Edit a GPX file
 gpx edit input.gpx -o output.gpx --reverse-tracks
 gpx edit input.gpx -o output.gpx --min-lat 52.0 --max-lat 53.0
+gpx edit input.gpx -o output.gpx --crop-at-distance 20000
 gpx edit input.gpx -o output.gpx --start 2024-01-01T10:00:00 --end 2024-01-01T12:00:00
 gpx edit input.gpx -o output.gpx --precision 5 --elevation-precision 1
 gpx edit input.gpx -o output.gpx --strip-all-metadata
 gpx edit input.gpx -o output.gpx --split-time-gap 600
+gpx edit input.gpx -o output.gpx --split-at-distance 1000 --split-at-distance 5000
+gpx edit input.gpx -o output.gpx --split-at-percentage 5 --split-at-percentage 97
 gpx edit input.gpx -o output.gpx --simplify 10 --smooth 5
 gpx edit input.gpx -o output.gpx --shift-time -7200
 gpx edit input.gpx -o output.gpx --strip-extensions

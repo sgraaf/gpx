@@ -18,12 +18,14 @@ from typing import TYPE_CHECKING
 from .io import convert_file, detect_format, read_gpx
 from .operations import (
     crop,
+    crop_at_distance,
     reduce_precision,
     reverse,
     shift_time,
     simplify,
     smooth,
     split,
+    split_at_distances,
     strip_extensions,
     strip_metadata,
     trim,
@@ -548,7 +550,7 @@ def _add_edit_parser(
 
     # Crop options
     crop_group = edit_parser.add_argument_group(
-        "crop options", "Crop to a geographic bounding box"
+        "crop options", "Crop by geographic bounding box or cumulative distance"
     )
     crop_group.add_argument(
         "--min-lat",
@@ -574,6 +576,14 @@ def _add_edit_parser(
         metavar="LONGITUDE",
         help="Maximum longitude for crop",
     )
+    crop_group.add_argument(
+        "--crop-at-distance",
+        type=float,
+        metavar="METERS",
+        help="Crop each route and track at this cumulative distance in metres; "
+        "keep recorded points up to the limit without interpolating "
+        "(waypoints are unchanged)",
+    )
 
     # Trim options
     trim_group = edit_parser.add_argument_group(
@@ -594,7 +604,8 @@ def _add_edit_parser(
 
     # Split options
     split_group = edit_parser.add_argument_group(
-        "split options", "Split track segments at gaps"
+        "split options",
+        "Split tracks at gaps, or routes and tracks at cumulative distances",
     )
     split_group.add_argument(
         "--split-time-gap",
@@ -609,6 +620,25 @@ def _add_edit_parser(
         metavar="METERS",
         help="Split track segments where the distance between consecutive points "
         "exceeds this many metres",
+    )
+    distance_split_group = split_group.add_mutually_exclusive_group()
+    distance_split_group.add_argument(
+        "--split-at-distance",
+        type=float,
+        action="append",
+        metavar="METERS",
+        help="Split each route and track at this cumulative distance in metres; "
+        "repeat for multiple strictly increasing cuts (boundary points are "
+        "duplicated)",
+    )
+    distance_split_group.add_argument(
+        "--split-at-percentage",
+        type=float,
+        action="append",
+        metavar="PERCENT",
+        help="Split each route and track at this percentage of its total distance; "
+        "repeat for multiple strictly increasing cuts between 0 and 100 "
+        "(boundary points are duplicated)",
     )
 
     # Simplify options
@@ -763,6 +793,10 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
             max_lon=args.max_lon,
         )
 
+    # Apply distance crop
+    if args.crop_at_distance is not None:
+        gpx = crop_at_distance(gpx, max_distance=args.crop_at_distance)
+
     # Apply trim
     if args.start or args.end:
         start_dt = _parse_datetime(args.start) if args.start else None
@@ -777,6 +811,14 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
             if args.split_time_gap is not None
             else None,
             distance_gap=args.split_distance_gap,
+        )
+
+    # Apply cumulative distance split
+    if args.split_at_distance is not None or args.split_at_percentage is not None:
+        gpx = split_at_distances(
+            gpx,
+            distances=args.split_at_distance,
+            percentages=args.split_at_percentage,
         )
 
     # Apply simplify
