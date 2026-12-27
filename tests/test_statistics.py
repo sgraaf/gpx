@@ -8,7 +8,16 @@ from pathlib import Path
 
 import pytest
 
-from gpx import GPX, Route, Track, TrackSegment, from_string
+from gpx import (
+    GPX,
+    LocationMatch,
+    Route,
+    Track,
+    TrackSegment,
+    Waypoint,
+    from_string,
+)
+from gpx.types import Latitude, Longitude
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 VALID_FIXTURES_DIR = FIXTURES_DIR / "valid"
@@ -17,6 +26,126 @@ VALID_FIXTURES_DIR = FIXTURES_DIR / "valid"
 def load_fixture(fixture_path: Path) -> str:
     """Load a GPX fixture file."""
     return fixture_path.read_text(encoding="utf-8")
+
+
+def make_point(longitude: float) -> Waypoint:
+    """Create an equatorial point at the given longitude."""
+    return Waypoint(lat=Latitude("0"), lon=Longitude(str(longitude)))
+
+
+class TestNearestLocation:
+    """Tests for nearest recorded-point queries."""
+
+    def test_nearest_location_returns_match_and_progress(self) -> None:
+        """A match includes query distance, cumulative distance and progress."""
+        route = Route(rtept=[make_point(lon) for lon in (0, 1, 2, 3)])
+        query = make_point(1.1)
+
+        match = route.nearest_location(query)
+
+        assert isinstance(match, LocationMatch)
+        assert match.point is route.rtept[1]
+        assert match.distance == pytest.approx(route.rtept[1].distance_to(query))
+        assert match.cumulative_distance == pytest.approx(route.cumulative_distances[1])
+        assert match.progress == pytest.approx(1 / 3)
+
+    def test_max_distance_is_inclusive(self) -> None:
+        """Points exactly at the maximum query distance are eligible."""
+        route = Route(rtept=[make_point(lon) for lon in (0, 1, 2)])
+        query = Waypoint(lat=Latitude("1"), lon=Longitude("1"))
+        distance = route.rtept[1].distance_to(query)
+
+        assert route.nearest_location(query, max_distance=1.0) is None
+        match = route.nearest_location(query, max_distance=distance)
+        assert match is not None
+        assert match.point is route.rtept[1]
+
+    def test_cumulative_range_selects_requested_loop_iteration(self) -> None:
+        """Range limits disambiguate repeated coordinates on a loop."""
+        route = Route(rtept=[make_point(lon) for lon in (0, 1, 2, 1, 0)])
+        query = make_point(1)
+        cumulative = route.cumulative_distances
+
+        first = route.nearest_location(query)
+        assert first is not None
+        assert first.point is route.rtept[1]
+
+        later = route.nearest_location(
+            query,
+            min_cumulative_distance=cumulative[2],
+            max_cumulative_distance=cumulative[3],
+        )
+        assert later is not None
+        assert later.point is route.rtept[3]
+        assert later.cumulative_distance == pytest.approx(cumulative[3])
+        assert later.progress == pytest.approx(3 / 4)
+
+        earlier = route.nearest_location(query, max_cumulative_distance=cumulative[2])
+        assert earlier is not None
+        assert earlier.point is route.rtept[1]
+        assert (
+            route.nearest_location(
+                query, min_cumulative_distance=route.total_distance + 1
+            )
+            is None
+        )
+
+    def test_track_progress_excludes_segment_gaps(self) -> None:
+        """Track matching carries distance across segments without gap distance."""
+        points = [make_point(lon) for lon in (0, 1, 10, 11)]
+        track = Track(
+            trkseg=[
+                TrackSegment(trkpt=points[:2]),
+                TrackSegment(trkpt=points[2:]),
+            ]
+        )
+
+        match = track.nearest_location(make_point(10))
+
+        assert match is not None
+        assert match.point is points[2]
+        assert match.cumulative_distance == pytest.approx(track.cumulative_distances[2])
+        assert match.progress == pytest.approx(0.5)
+
+    def test_empty_sources_return_none(self) -> None:
+        """All empty points containers have no location match."""
+        query = make_point(0)
+        assert Route().nearest_location(query) is None
+        assert TrackSegment().nearest_location(query) is None
+        assert Track().nearest_location(query) is None
+        assert Track(trkseg=[TrackSegment()]).nearest_location(query) is None
+
+    def test_zero_length_route_has_zero_progress_and_first_tie_wins(self) -> None:
+        """Coincident points have zero progress and retain search order."""
+        first_point = make_point(1)
+        route = Route(rtept=[first_point, make_point(1)])
+
+        match = route.nearest_location(make_point(1))
+
+        assert match is not None
+        assert match.point is first_point
+        assert match.distance == 0
+        assert match.cumulative_distance == 0
+        assert match.progress == 0
+
+    def test_invalid_limits_raise_value_error(self) -> None:
+        """Negative, non-finite and reversed search limits are rejected."""
+        route = Route(rtept=[make_point(0)])
+        query = make_point(0)
+
+        for value in (-1.0, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="max_distance"):
+                route.nearest_location(query, max_distance=value)
+            with pytest.raises(ValueError, match="min_cumulative_distance"):
+                route.nearest_location(query, min_cumulative_distance=value)
+            with pytest.raises(ValueError, match="max_cumulative_distance"):
+                route.nearest_location(query, max_cumulative_distance=value)
+        with pytest.raises(ValueError, match="max_cumulative_distance"):
+            route.nearest_location(
+                query,
+                min_cumulative_distance=2,
+                max_cumulative_distance=1,
+            )
 
 
 class TestTrackStatistics:

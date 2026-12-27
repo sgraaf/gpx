@@ -1,7 +1,7 @@
 """Command-line interface for the gpx package.
 
 This module provides a CLI for common GPX operations including validation,
-information display, editing, merging, and format conversion.
+information display, location queries, editing, merging, and format conversion.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .io import convert_file, detect_format, read_gpx
+from .mixins import _validate_location_limits
 from .operations import (
     crop,
     crop_at_distance,
@@ -31,9 +32,11 @@ from .operations import (
     trim,
 )
 from .operations import merge as merge_op
+from .types import Latitude, Longitude
 from .utils import from_isoformat
 from .validation import InvalidGPXError, ValidationResult
 from .validation import validate as validate_gpx
+from .waypoint import Waypoint
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -41,7 +44,6 @@ if TYPE_CHECKING:
     from .gpx import GPX
     from .route import Route
     from .track import Track
-    from .waypoint import Waypoint
 
 
 def cli(argv: Sequence[str] | None = None) -> int:
@@ -91,6 +93,9 @@ def _create_parser() -> argparse.ArgumentParser:
 
     # Info command
     _add_info_parser(subparsers)
+
+    # Locate command
+    _add_locate_parser(subparsers)
 
     # Edit command
     _add_edit_parser(subparsers)
@@ -520,6 +525,173 @@ def _print_gpx_info(  # noqa: C901, PLR0912, PLR0915
             minutes = int((info["total_duration_s"] % 3600) // 60)
             seconds = int(info["total_duration_s"] % 60)
             print(f"  Total Duration: {hours:02d}:{minutes:02d}:{seconds:02d}")
+
+
+def _add_locate_parser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """Add the locate subcommand parser."""
+    parser = subparsers.add_parser(
+        "locate",
+        help="Find nearest recorded points to a location",
+        description="Find the nearest recorded point on each route and track "
+        "to a query location.",
+    )
+    parser.add_argument(
+        "input_file",
+        type=Path,
+        help="Path to the input GPX file",
+        metavar="<INPUT_FILE>",
+    )
+    parser.add_argument(
+        "latitude",
+        type=Latitude,
+        help="Query latitude in decimal degrees (WGS84)",
+        metavar="<LATITUDE>",
+    )
+    parser.add_argument(
+        "longitude",
+        type=Longitude,
+        help="Query longitude in decimal degrees (WGS84)",
+        metavar="<LONGITUDE>",
+    )
+    parser.add_argument(
+        "--max-distance",
+        type=float,
+        metavar="METERS",
+        help="Maximum allowed distance from the query location in metres",
+    )
+    parser.add_argument(
+        "--min-cumulative-distance",
+        type=float,
+        default=0.0,
+        metavar="METERS",
+        help="Minimum cumulative distance along each route or track in metres "
+        "(default: 0)",
+    )
+    parser.add_argument(
+        "--max-cumulative-distance",
+        type=float,
+        metavar="METERS",
+        help="Maximum cumulative distance along each route or track in metres",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output location matches in JSON format",
+    )
+    _add_strict_argument(parser)
+    parser.set_defaults(func=locate)
+
+
+def locate(args: argparse.Namespace) -> int:
+    """Execute the locate command."""
+    file_path: Path = args.input_file
+
+    if not file_path.exists():
+        print(f"Error: File not found: {file_path}", file=sys.stderr)
+        return 1
+
+    if args.strict:
+        _validate_or_raise(file_path)
+
+    gpx = read_gpx(file_path)
+    location = Waypoint(lat=args.latitude, lon=args.longitude)
+    matches = _gather_location_matches(
+        gpx,
+        location,
+        max_distance=args.max_distance,
+        min_cumulative_distance=args.min_cumulative_distance,
+        max_cumulative_distance=args.max_cumulative_distance,
+    )
+
+    if args.json:
+        report = {
+            "file": str(file_path),
+            "query": {
+                "latitude": float(location.lat),
+                "longitude": float(location.lon),
+            },
+            "matches": matches,
+        }
+        print(json.dumps(report, indent=2))
+    else:
+        _print_location_matches(file_path, location, matches)
+
+    return 0
+
+
+def _gather_location_matches(
+    gpx: GPX,
+    location: Waypoint,
+    *,
+    max_distance: float | None,
+    min_cumulative_distance: float,
+    max_cumulative_distance: float | None,
+) -> list[dict]:
+    """Gather the nearest eligible point for each route and track."""
+    _validate_location_limits(
+        max_distance=max_distance,
+        min_cumulative_distance=min_cumulative_distance,
+        max_cumulative_distance=max_cumulative_distance,
+    )
+    sources: list[tuple[str, int, Route | Track]] = [
+        ("route", index, route) for index, route in enumerate(gpx.rte)
+    ]
+    sources.extend(("track", index, track) for index, track in enumerate(gpx.trk))
+
+    matches: list[dict] = []
+    for source_type, index, source in sources:
+        match = source.nearest_location(
+            location,
+            max_distance=max_distance,
+            min_cumulative_distance=min_cumulative_distance,
+            max_cumulative_distance=max_cumulative_distance,
+        )
+        if match is None:
+            continue
+        point = match.point
+        matches.append(
+            {
+                "source": source_type,
+                "index": index,
+                "name": source.name,
+                "point": {
+                    "latitude": float(point.lat),
+                    "longitude": float(point.lon),
+                    "name": point.name,
+                },
+                "distance_m": match.distance,
+                "cumulative_distance_m": match.cumulative_distance,
+                "progress": match.progress,
+            }
+        )
+    return matches
+
+
+def _print_location_matches(
+    file_path: Path, location: Waypoint, matches: list[dict]
+) -> None:
+    """Print location matches in a human-readable format."""
+    print(f"GPX File: {file_path}")
+    print(f"Query: {float(location.lat):.6f}, {float(location.lon):.6f}")
+    if not matches:
+        print("No matching points found.")
+        return
+
+    for match in matches:
+        label = f"{match['source'].capitalize()} {match['index'] + 1}"
+        if match["name"]:
+            label += f" ({match['name']})"
+        point = match["point"]
+        point_label = f"{point['latitude']:.6f}, {point['longitude']:.6f}"
+        if point["name"]:
+            point_label += f" ({point['name']})"
+        print(f"\n{label}:")
+        print(f"  Point: {point_label}")
+        print(f"  Distance from query: {match['distance_m']:.2f} m")
+        print(f"  Cumulative distance: {match['cumulative_distance_m']:.2f} m")
+        print(f"  Progress: {match['progress']:.1%}")
 
 
 def _add_edit_parser(
