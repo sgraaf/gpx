@@ -264,6 +264,40 @@ class TestTrackStatistics:
         assert trk.max_elevation == Decimal("36.5")
 
 
+class TestTrackPoints:
+    """Tests for flattened access to track points."""
+
+    def test_points_flattens_segments_in_order(
+        self, gpx_with_track_string: str
+    ) -> None:
+        """Points retain segment order and their original identities."""
+        track = from_string(gpx_with_track_string).trk[0]
+        expected = [point for segment in track.trkseg for point in segment.trkpt]
+
+        points = track.points
+
+        assert points == expected
+        assert all(
+            actual is original
+            for actual, original in zip(points, expected, strict=True)
+        )
+        assert points[0] is track.trkseg[0].trkpt[0]
+
+    def test_points_returns_an_independent_list(
+        self, gpx_with_track_string: str
+    ) -> None:
+        """Mutating the returned list does not alter the track."""
+        track = from_string(gpx_with_track_string).trk[0]
+        expected_count = sum(len(segment.trkpt) for segment in track.trkseg)
+
+        points = track.points
+        points.clear()
+
+        assert len(track.points) == expected_count
+        assert track.points is not points
+        assert Track().points == []
+
+
 class TestTrackSequence:
     """Tests for track sequence behavior."""
 

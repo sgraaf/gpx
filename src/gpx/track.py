@@ -62,6 +62,15 @@ class Track(PointsMixin, GeoGPXModel):
         return [trkpt for trkseg in self.trkseg for trkpt in trkseg.trkpt]
 
     @property
+    def points(self) -> list[Waypoint]:
+        """All track points across all segments, flattened.
+
+        A new list is returned on each access. The point objects themselves are
+        shared with the track segments.
+        """
+        return self._points
+
+    @property
     def __geo_interface__(self) -> dict[str, Any]:
         """Return the track as a GeoJSON-like MultiLineString geometry or Feature.
 
