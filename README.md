@@ -195,6 +195,8 @@ gpx.rte.append(route)
 
 # Access route statistics
 print(f"Route distance: {route.total_distance:.2f} meters")
+for point, distance in zip(route, route.cumulative_distances, strict=True):
+    print(f"{point.name} is {distance:.2f} meters from the start along the route")
 ```
 
 ### Working with GPX Extensions

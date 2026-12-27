@@ -13,6 +13,7 @@ The **third number** is for emergencies when we need to start branches for older
 ### Added
 
 - Support for Python 3.15.
+- `cumulative_distances` on routes, track segments and tracks gives the distance in metres at each point, excluding gaps between track segments.
 
 ### Fixed
 
