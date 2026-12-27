@@ -67,6 +67,10 @@ Changelog = "https://gpx.readthedocs.io/en/stable/changelog.html"
 constraint-dependencies = [
     "certifi>=2026.10.18",  # GHSA-6q48-6c7w-9gw2
 ]
+override-dependencies = [
+    "docutils>=0.23.1",   # GHSA-c3cf-rq9c-2hg9, GHSA-v94f-35v7-v735
+    "soupsieve>=4.0.0",   # GHSA-6655-6qjp-jx7x, GHSA-7g44-g9rc-x53w, GHSA-mmhr-3c5m-f64f
+]
 
 [tool.ruff.lint]
 select = ["ALL"]
