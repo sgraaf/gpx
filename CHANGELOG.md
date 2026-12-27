@@ -16,6 +16,8 @@ The **third number** is for emergencies when we need to start branches for older
 - `cumulative_distances` on routes, track segments and tracks gives the distance in metres at each point, excluding gaps between track segments.
 - `crop_at_distance()` crops each route and track at a cumulative distance, while `split_at_distances()` splits routes and track segments at absolute distances or percentages without losing legs at the boundaries.
 - `gpx edit` exposes these operations through `--crop-at-distance` and the repeatable, mutually exclusive `--split-at-distance` and `--split-at-percentage` options.
+- `nearest_location()` on routes, track segments and tracks finds the nearest recorded point with optional query-distance and cumulative-distance limits, returning a `LocationMatch` with its along-route progress.
+- `gpx locate` exposes nearest-location queries for every route and track through text and JSON output, with optional query-distance and cumulative-distance limits.
 
 ### Fixed
 

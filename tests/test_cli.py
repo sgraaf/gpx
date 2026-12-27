@@ -209,6 +209,180 @@ class TestInfoCommand:
         assert "File not found" in captured.err
 
 
+class TestLocateCommand:
+    """Tests for the locate command."""
+
+    def test_locate_json_output(
+        self, sample_gpx_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Test JSON output with one match per route and track."""
+        result = cli(["locate", str(sample_gpx_file), "52.5300", "13.4150", "--json"])
+
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["file"] == str(sample_gpx_file)
+        assert data["query"] == {"latitude": 52.53, "longitude": 13.415}
+        assert [match["source"] for match in data["matches"]] == ["route", "track"]
+
+        route, track = data["matches"]
+        original = read_gpx(sample_gpx_file)
+        assert route["index"] == 0
+        assert route["name"] == "City Tour"
+        assert route["point"] == {
+            "latitude": 52.53,
+            "longitude": 13.415,
+            "name": None,
+        }
+        assert route["distance_m"] == 0
+        assert route["cumulative_distance_m"] == pytest.approx(
+            original.rte[0].total_distance
+        )
+        assert route["progress"] == 1
+        assert track["name"] == "Morning Run"
+        assert track["distance_m"] > 0
+
+    def test_locate_text_output(
+        self, sample_gpx_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Test human-readable output for matching routes and tracks."""
+        result = cli(["locate", str(sample_gpx_file), "52.5200", "13.4050"])
+
+        assert result == 0
+        output = capsys.readouterr().out
+        assert "Query: 52.520000, 13.405000" in output
+        assert "Route 1 (City Tour):" in output
+        assert "Track 1 (Morning Run):" in output
+        assert "Distance from query: 0.00 m" in output
+        assert "Cumulative distance: 0.00 m" in output
+        assert "Progress: 0.0%" in output
+
+    def test_locate_max_distance_filters_matches(
+        self, sample_gpx_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Test that routes and tracks without an eligible point are omitted."""
+        result = cli(
+            [
+                "locate",
+                str(sample_gpx_file),
+                "52.5300",
+                "13.4150",
+                "--max-distance",
+                "1",
+                "--json",
+            ]
+        )
+
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert len(data["matches"]) == 1
+        assert data["matches"][0]["source"] == "route"
+
+    def test_locate_cumulative_distance_limits(
+        self, sample_gpx_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Test passing cumulative-distance limits to the location query."""
+        original = read_gpx(sample_gpx_file)
+        distance = original.rte[0].total_distance
+        result = cli(
+            [
+                "locate",
+                str(sample_gpx_file),
+                "52.5200",
+                "13.4050",
+                "--min-cumulative-distance",
+                str(distance),
+                "--max-cumulative-distance",
+                str(distance),
+                "--json",
+            ]
+        )
+
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert len(data["matches"]) == 1
+        match = data["matches"][0]
+        assert match["source"] == "route"
+        assert match["cumulative_distance_m"] == pytest.approx(distance)
+        assert match["progress"] == 1
+
+    def test_locate_no_match(
+        self, sample_gpx_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Test that no match is a successful result in both output formats."""
+        arguments = [
+            "locate",
+            str(sample_gpx_file),
+            "0",
+            "0",
+            "--max-distance",
+            "1",
+        ]
+
+        assert cli([*arguments, "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)["matches"] == []
+
+        assert cli(arguments) == 0
+        assert "No matching points found." in capsys.readouterr().out
+
+    @pytest.mark.parametrize(
+        ("options", "error"),
+        [
+            (["--max-distance", "-1"], "max_distance"),
+            (["--min-cumulative-distance", "-1"], "min_cumulative_distance"),
+            (
+                [
+                    "--min-cumulative-distance",
+                    "2",
+                    "--max-cumulative-distance",
+                    "1",
+                ],
+                "max_cumulative_distance",
+            ),
+        ],
+    )
+    def test_locate_rejects_invalid_distance_options(
+        self,
+        sample_gpx_file: Path,
+        capsys: pytest.CaptureFixture[str],
+        options: list[str],
+        error: str,
+    ) -> None:
+        """Test that location-query validation errors are reported."""
+        result = cli(["locate", str(sample_gpx_file), "52.5200", "13.4050", *options])
+
+        assert result == 1
+        assert error in capsys.readouterr().err
+
+    def test_locate_validates_limits_without_routes_or_tracks(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Test limit validation even when there is nothing to search."""
+        file_path = tmp_path / "empty.gpx"
+        GPX().write_gpx(file_path)
+
+        result = cli(["locate", str(file_path), "0", "0", "--max-distance", "-1"])
+
+        assert result == 1
+        assert "max_distance" in capsys.readouterr().err
+
+    def test_locate_rejects_invalid_coordinate(
+        self, sample_gpx_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Test that argparse rejects an out-of-range query coordinate."""
+        with pytest.raises(SystemExit) as exc_info:
+            cli(["locate", str(sample_gpx_file), "91", "13.4050"])
+
+        assert exc_info.value.code == 2
+        assert "invalid Latitude value" in capsys.readouterr().err
+
+    def test_locate_nonexistent_file(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """Test locating on a non-existent file."""
+        result = cli(["locate", "nonexistent.gpx", "52.5200", "13.4050"])
+
+        assert result == 1
+        assert "File not found" in capsys.readouterr().err
+
+
 class TestEditCommand:
     """Tests for the edit command."""
 

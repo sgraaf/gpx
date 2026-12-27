@@ -197,6 +197,15 @@ gpx.rte.append(route)
 print(f"Route distance: {route.total_distance:.2f} meters")
 for point, distance in zip(route, route.cumulative_distances, strict=True):
     print(f"{point.name} is {distance:.2f} meters from the start along the route")
+
+# Find the nearest recorded point and how far along the route it is
+query = Waypoint(lat=Latitude("52.3730"), lon=Longitude("4.8920"))
+match = route.nearest_location(query, max_distance=500)
+if match is not None:
+    print(
+        f"Nearest point: {match.cumulative_distance:.2f} m along the route "
+        f"({match.progress:.1%} covered)"
+    )
 ```
 
 ### Working with GPX Extensions
@@ -462,6 +471,11 @@ gpx validate --json path/to/file.gpx    # machine-readable report
 gpx info path/to/file.gpx
 gpx info --json path/to/file.gpx  # Output as JSON
 
+# Find the nearest recorded point on each route and track
+gpx locate path/to/file.gpx 52.3730 4.8920
+gpx locate path/to/file.gpx 52.3730 4.8920 --max-distance 500
+gpx locate path/to/file.gpx 52.3730 4.8920 --json
+
 # Edit a GPX file
 gpx edit input.gpx -o output.gpx --reverse-tracks
 gpx edit input.gpx -o output.gpx --min-lat 52.0 --max-lat 53.0
@@ -484,9 +498,10 @@ gpx convert input.gpx -o output.geojson
 gpx convert input.gpx -o output.kml
 gpx convert input.geojson -o output.gpx
 
-# Validate the input first with --strict (info, edit, merge and convert):
+# Validate the input first with --strict (info, locate, edit, merge and convert):
 # prints warnings and aborts on schema errors before doing any work
 gpx info --strict path/to/file.gpx
+gpx locate --strict path/to/file.gpx 52.3730 4.8920
 gpx edit --strict input.gpx -o output.gpx --simplify 10
 gpx merge --strict file1.gpx file2.gpx -o merged.gpx
 ```

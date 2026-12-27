@@ -10,6 +10,7 @@ from .gpx import GPX
 from .io import convert_file, detect_format, read_geojson, read_gpx, read_kml
 from .link import Link
 from .metadata import Metadata
+from .mixins import LocationMatch
 from .operations import (
     crop,
     crop_at_distance,
@@ -55,6 +56,7 @@ __all__ = [
     "InvalidGPXError",
     "Latitude",
     "Link",
+    "LocationMatch",
     "Longitude",
     "Metadata",
     "Person",

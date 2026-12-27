@@ -1,6 +1,6 @@
 # CLI Reference
 
-The `gpx` command-line interface (CLI) provides tools for validating, inspecting, editing, merging, and converting GPX files. This page shows the `--help` for the `gpx` CLI and all of its sub-commands.
+The `gpx` command-line interface (CLI) provides tools for validating, inspecting, locating, editing, merging, and converting GPX files. This page shows the `--help` for the `gpx` CLI and all of its sub-commands.
 
 <!--[[[cog
 import os
@@ -35,7 +35,7 @@ help_output(["--help"])
 Running `gpx --help` or `python -m gpx --help` shows a list of all of the available options and arguments:
 
 ```shell
-usage: gpx [-h] [--version] {validate,info,edit,merge,convert} ...
+usage: gpx [-h] [--version] {validate,info,locate,edit,merge,convert} ...
 
 A command-line tool for working with GPX files.
 
@@ -46,9 +46,10 @@ options:
 commands:
   Available commands
 
-  {validate,info,edit,merge,convert}
+  {validate,info,locate,edit,merge,convert}
     validate            Validate a GPX file against the GPX 1.1 schema
     info                Show information and statistics about a GPX file
+    locate              Find nearest recorded points to a location
     edit                Edit a GPX file with various transformations
     merge               Merge multiple GPX files into one
     convert             Convert between GPX, GeoJSON, and KML file formats
@@ -106,6 +107,47 @@ options:
   --json        Output information in JSON format
   --strict      Validate the input against the GPX 1.1 schema first; print
                 warnings and abort on schema errors
+```
+
+<!--[[[end]]]-->
+
+## gpx locate
+
+Find the nearest recorded point on each route and track to a query location. Routes and tracks are searched independently. Use the distance options to limit eligible points, `--json` for machine-readable output, and `--strict` to validate the input against the GPX 1.1 schema first.
+
+<!--[[[cog
+help_output(["locate", "--help"])
+]]]-->
+
+Running `gpx locate --help` or `python -m gpx locate --help` shows a list of all of the available options and arguments:
+
+```shell
+usage: gpx locate [-h] [--max-distance METERS]
+                  [--min-cumulative-distance METERS]
+                  [--max-cumulative-distance METERS] [--json] [--strict]
+                  <INPUT_FILE> <LATITUDE> <LONGITUDE>
+
+Find the nearest recorded point on each route and track to a query location.
+
+positional arguments:
+  <INPUT_FILE>          Path to the input GPX file
+  <LATITUDE>            Query latitude in decimal degrees (WGS84)
+  <LONGITUDE>           Query longitude in decimal degrees (WGS84)
+
+options:
+  -h, --help            show this help message and exit
+  --max-distance METERS
+                        Maximum allowed distance from the query location in
+                        metres
+  --min-cumulative-distance METERS
+                        Minimum cumulative distance along each route or track
+                        in metres (default: 0)
+  --max-cumulative-distance METERS
+                        Maximum cumulative distance along each route or track
+                        in metres
+  --json                Output location matches in JSON format
+  --strict              Validate the input against the GPX 1.1 schema first;
+                        print warnings and abort on schema errors
 ```
 
 <!--[[[end]]]-->

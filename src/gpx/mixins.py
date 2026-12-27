@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import datetime as dt
 from abc import abstractmethod
+from dataclasses import dataclass
 from decimal import Decimal
 from functools import reduce
 from itertools import accumulate, pairwise
+from math import isfinite
 from operator import add
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +20,52 @@ if TYPE_CHECKING:
 
     from .types import Latitude, Longitude
     from .waypoint import Waypoint
+
+
+@dataclass(frozen=True, slots=True)
+class LocationMatch:
+    """A recorded point matching a location query.
+
+    Args:
+        point: The matching recorded point.
+        distance: Distance from the query location in metres.
+        cumulative_distance: Distance along the route or track in metres.
+        progress: Fraction of the total distance covered, from 0 to 1. This is
+            0 for a zero-length route or track.
+
+    """
+
+    point: Waypoint
+    distance: float
+    cumulative_distance: float
+    progress: float
+
+
+def _validate_location_limits(
+    *,
+    max_distance: float | None,
+    min_cumulative_distance: float,
+    max_cumulative_distance: float | None,
+) -> None:
+    """Validate the limits for a nearest-location query."""
+    if max_distance is not None and (not isfinite(max_distance) or max_distance < 0):
+        msg = f"max_distance must be finite and non-negative, got {max_distance}"
+        raise ValueError(msg)
+    if not isfinite(min_cumulative_distance) or min_cumulative_distance < 0:
+        msg = (
+            "min_cumulative_distance must be finite and non-negative, "
+            f"got {min_cumulative_distance}"
+        )
+        raise ValueError(msg)
+    if max_cumulative_distance is not None and (
+        not isfinite(max_cumulative_distance)
+        or max_cumulative_distance < min_cumulative_distance
+    ):
+        msg = (
+            "max_cumulative_distance must be finite and at least "
+            f"min_cumulative_distance, got {max_cumulative_distance}"
+        )
+        raise ValueError(msg)
 
 
 class PointsMixin:
@@ -114,6 +162,84 @@ class PointsMixin:
         reached in the previous segment, excluding the gap between them.
         """
         return list(accumulate(self._distance_steps()))
+
+    def nearest_location(
+        self,
+        location: Waypoint,
+        *,
+        max_distance: float | None = None,
+        min_cumulative_distance: float = 0.0,
+        max_cumulative_distance: float | None = None,
+    ) -> LocationMatch | None:
+        """Find the nearest recorded point to a location.
+
+        The search can be limited by distance from the query and by cumulative
+        distance along the route or track. All distances are in metres. If
+        multiple points are equally near, the first eligible point is returned.
+        Track segment gaps do not contribute to cumulative distance or progress.
+
+        Args:
+            location: The location to match.
+            max_distance: Maximum allowed distance from ``location``. Defaults
+                to None (no limit).
+            min_cumulative_distance: Minimum cumulative distance to search.
+                Defaults to 0.
+            max_cumulative_distance: Maximum cumulative distance to search.
+                Defaults to None (no limit).
+
+        Returns:
+            The nearest eligible point and its progress, or None if the route or
+            track is empty or no point satisfies the limits.
+
+        Raises:
+            ValueError: If a limit is negative or non-finite, or if
+                ``max_cumulative_distance`` is less than
+                ``min_cumulative_distance``.
+
+        Example:
+            >>> from gpx import Waypoint
+            >>> query = Waypoint(lat=52.37, lon=4.89)
+            >>> match = route.nearest_location(query, max_distance=500)
+            >>> if match is not None:
+            ...     print(f"{match.progress:.1%} of the route covered")
+
+        """
+        _validate_location_limits(
+            max_distance=max_distance,
+            min_cumulative_distance=min_cumulative_distance,
+            max_cumulative_distance=max_cumulative_distance,
+        )
+
+        cumulative_distances = self.cumulative_distances
+        if not cumulative_distances:
+            return None
+        total_distance = cumulative_distances[-1]
+        best: LocationMatch | None = None
+        for point, cumulative_distance in zip(
+            self._points, cumulative_distances, strict=True
+        ):
+            if cumulative_distance < min_cumulative_distance:
+                continue
+            if (
+                max_cumulative_distance is not None
+                and cumulative_distance > max_cumulative_distance
+            ):
+                break
+            distance = point.distance_to(location)
+            if max_distance is not None and distance > max_distance:
+                continue
+            if best is None or distance < best.distance:
+                best = LocationMatch(
+                    point=point,
+                    distance=distance,
+                    cumulative_distance=cumulative_distance,
+                    progress=(
+                        cumulative_distance / total_distance
+                        if total_distance > 0
+                        else 0.0
+                    ),
+                )
+        return best
 
     @property
     def total_duration(self) -> dt.timedelta:
