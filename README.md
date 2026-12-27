@@ -381,6 +381,9 @@ from gpx import (
 
 gpx = read_gpx("path/to/file.gpx")
 
+# Flatten the first track's points across all segment boundaries
+track_points = gpx.trk[0].points
+
 # Crop to a geographic bounding box
 cropped = crop(gpx, min_lat=52.0, max_lat=53.0, min_lon=4.0, max_lon=5.0)
 # Crop each route/track after 20 km (waypoints are unchanged)

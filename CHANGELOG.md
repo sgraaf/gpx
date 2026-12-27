@@ -18,6 +18,7 @@ The **third number** is for emergencies when we need to start branches for older
 - `gpx edit` exposes these operations through `--crop-at-distance` and the repeatable, mutually exclusive `--split-at-distance` and `--split-at-percentage` options.
 - `nearest_location()` on routes, track segments and tracks finds the nearest recorded point with optional query-distance and cumulative-distance limits, returning a `LocationMatch` with its along-route progress.
 - `gpx locate` exposes nearest-location queries for every route and track through text and JSON output, with optional query-distance and cumulative-distance limits.
+- `Track.points` provides a new flattened list of all points across track segments on each access, without changing the track's segment structure.
 
 ### Fixed
 
