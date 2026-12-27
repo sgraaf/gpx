@@ -11,10 +11,12 @@ rather than copied. Namespace mappings (``nsmap``) and extensions are preserved.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import replace
 from decimal import Decimal, localcontext
-from math import cos, pi, radians, sqrt
-from typing import TYPE_CHECKING
+from itertools import pairwise
+from math import cos, isfinite, pi, radians, sqrt
+from typing import TYPE_CHECKING, cast
 
 from .bounds import Bounds
 from .gpx import GPX
@@ -22,7 +24,7 @@ from .types import Latitude, Longitude
 
 if TYPE_CHECKING:
     import datetime as dt
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
     from .route import Route
     from .track import Track
@@ -217,6 +219,69 @@ def crop(
         return not (max_lon is not None and lon > max_lon)
 
     return filter_points(gpx, is_in_bounds)
+
+
+def _track_segments_with_distances(
+    track: Track, cumulative_distances: list[float]
+) -> Iterator[tuple[TrackSegment, list[float]]]:
+    """Yield each segment paired with its slice of cumulative track distances."""
+    offset = 0
+    for segment in track.trkseg:
+        next_offset = offset + len(segment.trkpt)
+        segment_distances = cumulative_distances[offset:next_offset]
+        offset = next_offset
+        yield segment, segment_distances
+
+
+def crop_at_distance(gpx: GPX, *, max_distance: float) -> GPX:
+    """Crop routes and tracks at a cumulative distance.
+
+    Each route and track is cropped independently. Recorded points up to and
+    including ``max_distance`` are kept; later points are dropped without
+    interpolating a new boundary point. Waypoints are left unchanged, and
+    empty routes, track segments and tracks are dropped. Metadata bounds (if
+    present) are recomputed.
+
+    Args:
+        gpx: The GPX instance to crop.
+        max_distance: Maximum cumulative distance in metres to keep.
+
+    Returns:
+        A new GPX instance cropped at the given distance.
+
+    Raises:
+        ValueError: If ``max_distance`` is negative or not finite.
+
+    Example:
+        >>> from gpx import crop_at_distance, read_gpx
+        >>> gpx = read_gpx("path/to/file.gpx")
+        >>> cropped = crop_at_distance(gpx, max_distance=20_000)
+
+    """
+    if not isfinite(max_distance) or max_distance < 0:
+        msg = f"max_distance must be finite and non-negative, got {max_distance}"
+        raise ValueError(msg)
+
+    new_rte: list[Route] = []
+    for route in gpx.rte:
+        kept = route.rtept[: bisect_right(route.cumulative_distances, max_distance)]
+        if kept:
+            new_rte.append(replace(route, rtept=kept))
+
+    new_trk: list[Track] = []
+    for track in gpx.trk:
+        cumulative_distances = track.cumulative_distances
+        new_trkseg: list[TrackSegment] = []
+        for segment, segment_distances in _track_segments_with_distances(
+            track, cumulative_distances
+        ):
+            kept = segment.trkpt[: bisect_right(segment_distances, max_distance)]
+            if kept:
+                new_trkseg.append(replace(segment, trkpt=kept))
+        if new_trkseg:
+            new_trk.append(replace(track, trkseg=new_trkseg))
+
+    return _refresh_bounds(replace(gpx, wpt=list(gpx.wpt), rte=new_rte, trk=new_trk))
 
 
 def trim(
@@ -477,6 +542,141 @@ def split(
         new_trk.append(replace(track, trkseg=new_trkseg))
 
     return replace(gpx, trk=new_trk)
+
+
+_MAX_PERCENTAGE = 100
+
+
+def _validate_distance_cuts(cuts: Sequence[float], *, percentages: bool) -> None:
+    """Validate distance or percentage cuts for ``split_at_distances``."""
+    label = "percentages" if percentages else "distances"
+    if not cuts:
+        msg = f"At least one entry in {label} must be given"
+        raise ValueError(msg)
+    for cut in cuts:
+        if not isfinite(cut) or cut <= 0 or (percentages and cut >= _MAX_PERCENTAGE):
+            requirement = "between 0 and 100" if percentages else "greater than 0"
+            msg = f"Each {label} entry must be finite and {requirement}, got {cut}"
+            raise ValueError(msg)
+    if any(first >= second for first, second in pairwise(cuts)):
+        msg = f"{label} must be strictly increasing"
+        raise ValueError(msg)
+
+
+def _split_points_at_distances(
+    points: list[Waypoint],
+    cumulative_distances: Sequence[float],
+    cuts: Sequence[float],
+) -> list[list[Waypoint]]:
+    """Split points at recorded-distance boundaries without dropping legs.
+
+    The last point before each cut is duplicated at the start of the next
+    part. Cuts at or before the first point, at or beyond the last point, or
+    at the same recorded boundary as an earlier cut do not add another part.
+    """
+    parts: list[list[Waypoint]] = []
+    start = 0
+    last_boundary = -1
+    for cut in cuts:
+        if cut <= cumulative_distances[0]:
+            continue
+        index = bisect_right(cumulative_distances, cut)
+        boundary = index - 1
+        if index >= len(points) or boundary <= last_boundary:
+            continue
+        parts.append(points[start:index])
+        start = boundary
+        last_boundary = boundary
+    parts.append(points[start:])
+    return parts
+
+
+def split_at_distances(
+    gpx: GPX,
+    *,
+    distances: Sequence[float] | None = None,
+    percentages: Sequence[float] | None = None,
+) -> GPX:
+    """Split routes and track segments at cumulative distances.
+
+    Routes are split into multiple routes. Tracks retain their existing
+    segment boundaries, with additional segments introduced at the cuts.
+    Each route and track is measured independently, and waypoints are left
+    unchanged. The last recorded point before a cut is duplicated at the
+    start of the next part so that no leg or distance is lost. Aggregate
+    ``total_duration`` is preserved when all original and resulting endpoints
+    have timestamps. Since ``total_duration`` returns zero when either
+    endpoint is untimed, splitting data with missing timestamps can change
+    the reported aggregate duration. Consequently, cuts between the same pair
+    of recorded points produce only one boundary. Cuts at or beyond a route's
+    or track's total distance leave that container unsplit.
+
+    Args:
+        gpx: The GPX instance to split.
+        distances: Strictly increasing cumulative distances in metres. Exactly
+            one of ``distances`` and ``percentages`` must be given.
+        percentages: Strictly increasing percentages of each route's or
+            track's total distance, between 0 and 100 (exclusive).
+
+    Returns:
+        A new GPX instance split at the given distances or percentages.
+
+    Raises:
+        ValueError: If both or neither cut sequence is given, a sequence is
+            empty, or its values are not finite, positive and strictly
+            increasing. Percentage values must also be less than 100.
+
+    Example:
+        >>> from gpx import read_gpx, split_at_distances
+        >>> gpx = read_gpx("path/to/file.gpx")
+        >>> # 5% warm-up, 92% exercise and 3% cool-down
+        >>> split_gpx = split_at_distances(gpx, percentages=[5, 97])
+
+    """
+    if (distances is None) == (percentages is None):
+        msg = "Exactly one of distances or percentages must be given"
+        raise ValueError(msg)
+
+    cut_values = (
+        distances if distances is not None else cast("Sequence[float]", percentages)
+    )
+    _validate_distance_cuts(cut_values, percentages=percentages is not None)
+
+    def cuts_for(total_distance: float) -> Sequence[float]:
+        if percentages is not None:
+            return [total_distance * cut / _MAX_PERCENTAGE for cut in cut_values]
+        return cut_values
+
+    new_rte: list[Route] = []
+    for route in gpx.rte:
+        if not route.rtept:
+            new_rte.append(route)
+            continue
+        parts = _split_points_at_distances(
+            route.rtept,
+            route.cumulative_distances,
+            cuts_for(route.total_distance),
+        )
+        new_rte.extend(replace(route, rtept=part) for part in parts)
+
+    new_trk: list[Track] = []
+    for track in gpx.trk:
+        cumulative_distances = track.cumulative_distances
+        track_cuts = cuts_for(track.total_distance)
+        new_trkseg: list[TrackSegment] = []
+        for segment, segment_distances in _track_segments_with_distances(
+            track, cumulative_distances
+        ):
+            if not segment.trkpt:
+                new_trkseg.append(segment)
+                continue
+            parts = _split_points_at_distances(
+                segment.trkpt, segment_distances, track_cuts
+            )
+            new_trkseg.extend(replace(segment, trkpt=part) for part in parts)
+        new_trk.append(replace(track, trkseg=new_trkseg))
+
+    return replace(gpx, wpt=list(gpx.wpt), rte=new_rte, trk=new_trk)
 
 
 #: Earth radius (in metres) used for planar projections, matching

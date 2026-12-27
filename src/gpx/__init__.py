@@ -12,6 +12,7 @@ from .link import Link
 from .metadata import Metadata
 from .operations import (
     crop,
+    crop_at_distance,
     filter_points,
     merge,
     reduce_precision,
@@ -20,6 +21,7 @@ from .operations import (
     simplify,
     smooth,
     split,
+    split_at_distances,
     strip_extensions,
     strip_metadata,
     trim,
@@ -66,6 +68,7 @@ __all__ = [
     "Year",
     "convert_file",
     "crop",
+    "crop_at_distance",
     "detect_format",
     "filter_points",
     "from_geo_interface",
@@ -82,6 +85,7 @@ __all__ = [
     "simplify",
     "smooth",
     "split",
+    "split_at_distances",
     "strip_extensions",
     "strip_metadata",
     "trim",

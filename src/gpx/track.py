@@ -107,11 +107,6 @@ class Track(PointsMixin, GeoGPXModel):
         """Iterate over track segments."""
         yield from self.trkseg
 
-    @property
-    def total_distance(self) -> float:
-        """The total distance of the track (in metres)."""
-        return sum(trkseg.total_distance for trkseg in self.trkseg)
-
     def _distance_steps(self) -> Iterator[float]:
         """Start each segment with a zero step to exclude gaps between segments."""
         for trkseg in self.trkseg:

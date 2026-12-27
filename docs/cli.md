@@ -123,15 +123,16 @@ Running `gpx edit --help` or `python -m gpx edit --help` shows a list of all of 
 ```shell
 usage: gpx edit [-h] -o <OUTPUT_FILE> [--min-lat LATITUDE]
                 [--max-lat LATITUDE] [--min-lon LONGITUDE]
-                [--max-lon LONGITUDE] [--start DATETIME] [--end DATETIME]
-                [--split-time-gap SECONDS] [--split-distance-gap METERS]
-                [--simplify TOLERANCE] [--smooth WINDOW]
-                [--shift-time SECONDS] [--reverse] [--reverse-routes]
-                [--reverse-tracks] [--strip-name] [--strip-desc]
-                [--strip-author] [--strip-copyright] [--strip-time]
-                [--strip-keywords] [--strip-links] [--strip-all-metadata]
-                [--strip-extensions] [--precision DIGITS]
-                [--elevation-precision DIGITS] [--strict]
+                [--max-lon LONGITUDE] [--crop-at-distance METERS]
+                [--start DATETIME] [--end DATETIME] [--split-time-gap SECONDS]
+                [--split-distance-gap METERS] [--split-at-distance METERS |
+                --split-at-percentage PERCENT] [--simplify TOLERANCE]
+                [--smooth WINDOW] [--shift-time SECONDS] [--reverse]
+                [--reverse-routes] [--reverse-tracks] [--strip-name]
+                [--strip-desc] [--strip-author] [--strip-copyright]
+                [--strip-time] [--strip-keywords] [--strip-links]
+                [--strip-all-metadata] [--strip-extensions]
+                [--precision DIGITS] [--elevation-precision DIGITS] [--strict]
                 <INPUT_FILE>
 
 Edit a GPX file with various transformations like cropping, trimming,
@@ -148,12 +149,16 @@ options:
                         print warnings and abort on schema errors
 
 crop options:
-  Crop to a geographic bounding box
+  Crop by geographic bounding box or cumulative distance
 
   --min-lat LATITUDE    Minimum latitude for crop
   --max-lat LATITUDE    Maximum latitude for crop
   --min-lon LONGITUDE   Minimum longitude for crop
   --max-lon LONGITUDE   Maximum longitude for crop
+  --crop-at-distance METERS
+                        Crop each route and track at this cumulative distance
+                        in metres; keep recorded points up to the limit
+                        without interpolating (waypoints are unchanged)
 
 trim options:
   Trim to a date/time range
@@ -164,7 +169,7 @@ trim options:
                         2024-01-01T12:00:00)
 
 split options:
-  Split track segments at gaps
+  Split tracks at gaps, or routes and tracks at cumulative distances
 
   --split-time-gap SECONDS
                         Split track segments where the time between
@@ -172,6 +177,15 @@ split options:
   --split-distance-gap METERS
                         Split track segments where the distance between
                         consecutive points exceeds this many metres
+  --split-at-distance METERS
+                        Split each route and track at this cumulative distance
+                        in metres; repeat for multiple strictly increasing
+                        cuts (boundary points are duplicated)
+  --split-at-percentage PERCENT
+                        Split each route and track at this percentage of its
+                        total distance; repeat for multiple strictly
+                        increasing cuts between 0 and 100 (boundary points are
+                        duplicated)
 
 simplify options:
   Simplify tracks and routes

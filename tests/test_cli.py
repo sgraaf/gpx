@@ -301,6 +301,169 @@ class TestEditCommand:
         gpx = read_gpx(output_file)
         assert len(gpx.trk[0].trkseg) == 3
 
+    def test_edit_crop_at_distance(self, sample_gpx_file: Path, tmp_path: Path) -> None:
+        """Test cropping routes and tracks at a cumulative distance."""
+        original = read_gpx(sample_gpx_file)
+        max_distance = original.trk[0].cumulative_distances[1]
+        output_file = tmp_path / "output.gpx"
+
+        result = cli(
+            [
+                "edit",
+                str(sample_gpx_file),
+                "-o",
+                str(output_file),
+                "--crop-at-distance",
+                str(max_distance),
+            ]
+        )
+
+        assert result == 0
+        cropped = read_gpx(output_file)
+        assert len(cropped.wpt) == 1
+        assert len(cropped.rte[0].rtept) == 1
+        assert len(cropped.trk[0].trkseg[0].trkpt) == 2
+
+    def test_edit_crop_at_zero_distance(
+        self, sample_gpx_file: Path, tmp_path: Path
+    ) -> None:
+        """A zero distance must trigger cropping rather than be treated as unset."""
+        output_file = tmp_path / "output.gpx"
+
+        result = cli(
+            [
+                "edit",
+                str(sample_gpx_file),
+                "-o",
+                str(output_file),
+                "--crop-at-distance",
+                "0",
+            ]
+        )
+
+        assert result == 0
+        cropped = read_gpx(output_file)
+        assert len(cropped.wpt) == 1
+        assert len(cropped.rte[0].rtept) == 1
+        assert len(cropped.trk[0].trkseg[0].trkpt) == 1
+
+    def test_edit_split_at_repeated_distances(
+        self, sample_gpx_file: Path, tmp_path: Path
+    ) -> None:
+        """Test passing multiple absolute cuts through repeated options."""
+        original = read_gpx(sample_gpx_file)
+        cumulative = original.trk[0].cumulative_distances
+        cuts = [cumulative[1] / 2, cumulative[1]]
+        output_file = tmp_path / "output.gpx"
+
+        result = cli(
+            [
+                "edit",
+                str(sample_gpx_file),
+                "-o",
+                str(output_file),
+                "--split-at-distance",
+                str(cuts[0]),
+                "--split-at-distance",
+                str(cuts[1]),
+            ]
+        )
+
+        assert result == 0
+        split_gpx = read_gpx(output_file)
+        assert [len(route.rtept) for route in split_gpx.rte] == [1, 2]
+        assert [len(segment.trkpt) for segment in split_gpx.trk[0].trkseg] == [1, 2, 2]
+        assert split_gpx.trk[0].total_distance == pytest.approx(
+            original.trk[0].total_distance
+        )
+
+    def test_edit_split_at_percentage(
+        self, sample_gpx_file: Path, tmp_path: Path
+    ) -> None:
+        """Test splitting each route and track by percentage of its distance."""
+        original = read_gpx(sample_gpx_file)
+        output_file = tmp_path / "output.gpx"
+
+        result = cli(
+            [
+                "edit",
+                str(sample_gpx_file),
+                "-o",
+                str(output_file),
+                "--split-at-percentage",
+                "50",
+            ]
+        )
+
+        assert result == 0
+        split_gpx = read_gpx(output_file)
+        assert [len(route.rtept) for route in split_gpx.rte] == [1, 2]
+        assert len(split_gpx.trk[0].trkseg) == 2
+        assert sum(len(segment.trkpt) for segment in split_gpx.trk[0].trkseg) == 4
+        assert split_gpx.trk[0].total_distance == pytest.approx(
+            original.trk[0].total_distance
+        )
+
+    def test_edit_split_distance_modes_are_mutually_exclusive(
+        self,
+        sample_gpx_file: Path,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Absolute and percentage cuts cannot be requested together."""
+        output_file = tmp_path / "output.gpx"
+
+        with pytest.raises(SystemExit) as exc_info:
+            cli(
+                [
+                    "edit",
+                    str(sample_gpx_file),
+                    "-o",
+                    str(output_file),
+                    "--split-at-distance",
+                    "100",
+                    "--split-at-percentage",
+                    "50",
+                ]
+            )
+
+        assert exc_info.value.code == 2
+        assert "not allowed with" in capsys.readouterr().err
+        assert not output_file.exists()
+
+    @pytest.mark.parametrize(
+        ("options", "error"),
+        [
+            (["--crop-at-distance", "-1"], "max_distance"),
+            (
+                [
+                    "--split-at-distance",
+                    "2",
+                    "--split-at-distance",
+                    "1",
+                ],
+                "strictly increasing",
+            ),
+            (["--split-at-percentage", "100"], "percentages"),
+        ],
+    )
+    def test_edit_rejects_invalid_distance_options(
+        self,
+        sample_gpx_file: Path,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        options: list[str],
+        error: str,
+    ) -> None:
+        """Operation validation errors are reported without writing output."""
+        output_file = tmp_path / "output.gpx"
+
+        result = cli(["edit", str(sample_gpx_file), "-o", str(output_file), *options])
+
+        assert result == 1
+        assert error in capsys.readouterr().err
+        assert not output_file.exists()
+
     def test_edit_simplify(self, sample_gpx_file: Path, tmp_path: Path) -> None:
         """Test edit with --simplify."""
         output_file = tmp_path / "output.gpx"

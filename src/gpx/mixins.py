@@ -5,7 +5,9 @@ from __future__ import annotations
 import datetime as dt
 from abc import abstractmethod
 from decimal import Decimal
+from functools import reduce
 from itertools import accumulate, pairwise
+from operator import add
 from typing import TYPE_CHECKING, Any
 
 from .utils import build_geo_feature
@@ -90,11 +92,6 @@ class PointsMixin:
             max(point.lon for point in points),
         )
 
-    @property
-    def total_distance(self) -> float:
-        """The total distance (in metres)."""
-        return sum(prev.distance_to(point) for prev, point in pairwise(self._points))
-
     def _distance_steps(self) -> Iterator[float]:
         """Yield one distance per point, starting with zero for the first point."""
         points = self._points
@@ -102,6 +99,11 @@ class PointsMixin:
             yield 0.0
         for prev, point in pairwise(points):
             yield prev.distance_to(point)
+
+    @property
+    def total_distance(self) -> float:
+        """The total distance (in metres), matching the cumulative endpoint."""
+        return reduce(add, self._distance_steps(), 0.0)
 
     @property
     def cumulative_distances(self) -> list[float]:

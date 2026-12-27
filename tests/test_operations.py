@@ -15,6 +15,7 @@ from gpx import (
     TrackSegment,
     Waypoint,
     crop,
+    crop_at_distance,
     filter_points,
     merge,
     reduce_precision,
@@ -23,6 +24,7 @@ from gpx import (
     simplify,
     smooth,
     split,
+    split_at_distances,
     strip_extensions,
     strip_metadata,
     trim,
@@ -54,6 +56,27 @@ def make_points(
         )
         for i, (lat, lon) in enumerate(coords)
     ]
+
+
+def make_roundoff_track() -> Track:
+    """Create a multi-segment track sensitive to floating-point summation order."""
+    coords = [
+        (25, -119),
+        (-2, 5),
+        (53, 166),
+        (-51, 153),
+        (39, -31),
+        (-6, 109),
+    ]
+    points = make_points(
+        [(str(lat), str(lon)) for lat, lon in coords], minutes_apart=None
+    )
+    return Track(
+        trkseg=[
+            TrackSegment(trkpt=points[:3]),
+            TrackSegment(trkpt=points[3:]),
+        ]
+    )
 
 
 class TestFilterPoints:
@@ -118,6 +141,74 @@ class TestCrop:
         assert len(dropped.wpt) == 0
 
 
+class TestCropAtDistance:
+    """Tests for cropping routes and tracks at cumulative distances."""
+
+    def test_crop_route_at_recorded_distance(self) -> None:
+        """Points at the limit are kept and the input is not mutated."""
+        points = make_points([("0", str(index)) for index in range(4)])
+        route = Route(name="Route", rtept=points)
+        waypoint = Waypoint(lat=Latitude("1"), lon=Longitude("1"))
+        gpx = GPX(wpt=[waypoint], rte=[route])
+
+        cropped = crop_at_distance(gpx, max_distance=route.cumulative_distances[2])
+
+        assert cropped.rte[0].rtept == points[:3]
+        assert cropped.wpt == [waypoint]
+        assert cropped.wpt is not gpx.wpt
+        assert gpx.rte[0].rtept == points
+
+    def test_crop_does_not_interpolate_boundary(self) -> None:
+        """A cut between points keeps only points before that cut."""
+        points = make_points([("0", str(index)) for index in range(4)])
+        route = Route(rtept=points)
+        cumulative = route.cumulative_distances
+
+        cropped = crop_at_distance(
+            GPX(rte=[route]), max_distance=(cumulative[1] + cumulative[2]) / 2
+        )
+
+        assert cropped.rte[0].rtept == points[:2]
+
+    def test_crop_track_across_existing_segments(self) -> None:
+        """Track distance accumulates across segments but excludes their gaps."""
+        points = make_points([("0", str(index)) for index in range(5)])
+        track = Track(
+            trkseg=[
+                TrackSegment(trkpt=points[:3]),
+                TrackSegment(trkpt=points[3:]),
+            ]
+        )
+        max_distance = track.cumulative_distances[3]
+
+        cropped = crop_at_distance(GPX(trk=[track]), max_distance=max_distance)
+
+        assert [segment.trkpt for segment in cropped.trk[0].trkseg] == [
+            points[:3],
+            points[3:4],
+        ]
+        assert cropped.trk[0].total_distance == pytest.approx(max_distance)
+
+    def test_crop_at_track_total_keeps_complete_track(self) -> None:
+        """Roundoff cannot drop the final leg when cropping at the reported total."""
+        track = make_roundoff_track()
+
+        cropped = crop_at_distance(GPX(trk=[track]), max_distance=track.total_distance)
+
+        assert [segment.trkpt for segment in cropped.trk[0].trkseg] == [
+            segment.trkpt for segment in track.trkseg
+        ]
+        assert track.total_distance == track.cumulative_distances[-1]
+
+    @pytest.mark.parametrize(
+        "max_distance", [-1.0, float("nan"), float("inf"), float("-inf")]
+    )
+    def test_crop_rejects_invalid_distance(self, max_distance: float) -> None:
+        """Negative and non-finite crop distances are rejected."""
+        with pytest.raises(ValueError, match="max_distance"):
+            crop_at_distance(GPX(), max_distance=max_distance)
+
+
 class TestMetadataBounds:
     """Tests that operations keep the metadata bounds in sync with the points."""
 
@@ -147,6 +238,36 @@ class TestMetadataBounds:
             minlon=Longitude("1"),
             maxlat=Latitude("1"),
             maxlon=Longitude("1"),
+        )
+
+    def test_crop_at_distance_recomputes_bounds(self) -> None:
+        """Distance cropping synchronizes existing metadata bounds."""
+        points = [
+            Waypoint(lat=Latitude("1"), lon=Longitude("1")),
+            Waypoint(lat=Latitude("2"), lon=Longitude("2")),
+            Waypoint(lat=Latitude("60"), lon=Longitude("60")),
+        ]
+        route = Route(rtept=points)
+        gpx = GPX(
+            metadata=Metadata(
+                bounds=Bounds(
+                    minlat=Latitude("1"),
+                    minlon=Longitude("1"),
+                    maxlat=Latitude("60"),
+                    maxlon=Longitude("60"),
+                )
+            ),
+            rte=[route],
+        )
+
+        cropped = crop_at_distance(gpx, max_distance=route.cumulative_distances[1])
+
+        assert cropped.metadata is not None
+        assert cropped.metadata.bounds == Bounds(
+            minlat=Latitude("1"),
+            minlon=Longitude("1"),
+            maxlat=Latitude("2"),
+            maxlon=Longitude("2"),
         )
 
     def test_crop_removes_bounds_without_points(self, bounded_gpx: GPX) -> None:
@@ -631,6 +752,268 @@ class TestSplit:
         """The input GPX is left unchanged."""
         split(sample_gpx, distance_gap=0.001)
         assert len(sample_gpx.trk[0].trkseg) == 1
+
+
+class TestSplitAtDistances:
+    """Tests for plan-based splitting at cumulative distances."""
+
+    def test_split_route_preserves_legs_and_metadata(self) -> None:
+        """The boundary point preserves distance and duration with full timestamps."""
+        points = make_points([("0", str(index)) for index in range(4)])
+        route = Route(name="Route", rtept=points)
+        gpx = GPX(rte=[route])
+
+        split_gpx = split_at_distances(gpx, distances=[route.cumulative_distances[1]])
+
+        assert [part.rtept for part in split_gpx.rte] == [
+            points[:2],
+            points[1:],
+        ]
+        assert [part.name for part in split_gpx.rte] == ["Route", "Route"]
+        assert sum(part.total_distance for part in split_gpx.rte) == pytest.approx(
+            route.total_distance
+        )
+        assert (
+            sum((part.total_duration for part in split_gpx.rte), dt.timedelta())
+            == route.total_duration
+        )
+        assert gpx.rte[0].rtept == points
+
+    def test_split_track_preserves_existing_segments_and_legs(self) -> None:
+        """Existing segment gaps remain and newly split legs are retained."""
+        points = make_points([("0", str(index)) for index in range(5)])
+        track = Track(
+            trkseg=[
+                TrackSegment(trkpt=points[:3]),
+                TrackSegment(trkpt=points[3:]),
+            ]
+        )
+
+        split_gpx = split_at_distances(
+            GPX(trk=[track]), distances=[track.cumulative_distances[1]]
+        )
+
+        assert [segment.trkpt for segment in split_gpx.trk[0].trkseg] == [
+            points[:2],
+            points[1:3],
+            points[3:],
+        ]
+        assert split_gpx.trk[0].total_distance == pytest.approx(track.total_distance)
+        assert split_gpx.trk[0].total_duration == track.total_duration
+
+    def test_split_at_track_total_adds_no_segment(self) -> None:
+        """Roundoff cannot create a trailing segment at the reported total."""
+        track = make_roundoff_track()
+
+        split_gpx = split_at_distances(
+            GPX(trk=[track]), distances=[track.total_distance]
+        )
+
+        assert [segment.trkpt for segment in split_gpx.trk[0].trkseg] == [
+            segment.trkpt for segment in track.trkseg
+        ]
+
+    @pytest.mark.parametrize(
+        ("missing_index", "original_duration", "split_duration"),
+        [
+            (1, dt.timedelta(minutes=2), dt.timedelta()),
+            (0, dt.timedelta(), dt.timedelta(minutes=1)),
+        ],
+        ids=["untimed-cut", "untimed-outer-endpoint"],
+    )
+    def test_split_route_duration_with_missing_timestamps(
+        self,
+        missing_index: int,
+        original_duration: dt.timedelta,
+        split_duration: dt.timedelta,
+    ) -> None:
+        """Aggregate route duration follows endpoint semantics without timestamps."""
+        points = make_points([("0", "0"), ("0", "1"), ("0", "2")])
+        points[missing_index].time = None
+        route = Route(rtept=points)
+
+        split_gpx = split_at_distances(
+            GPX(rte=[route]), distances=[route.cumulative_distances[1]]
+        )
+
+        assert route.total_duration == original_duration
+        assert (
+            sum((part.total_duration for part in split_gpx.rte), dt.timedelta())
+            == split_duration
+        )
+
+    @pytest.mark.parametrize(
+        ("missing_index", "original_duration", "split_duration"),
+        [
+            (1, dt.timedelta(minutes=2), dt.timedelta()),
+            (0, dt.timedelta(), dt.timedelta(minutes=1)),
+        ],
+        ids=["untimed-cut", "untimed-outer-endpoint"],
+    )
+    def test_split_track_duration_with_missing_timestamps(
+        self,
+        missing_index: int,
+        original_duration: dt.timedelta,
+        split_duration: dt.timedelta,
+    ) -> None:
+        """Aggregate track duration follows endpoint semantics without timestamps."""
+        points = make_points([("0", "0"), ("0", "1"), ("0", "2")])
+        points[missing_index].time = None
+        track = Track(trkseg=[TrackSegment(trkpt=points)])
+
+        split_gpx = split_at_distances(
+            GPX(trk=[track]), distances=[track.cumulative_distances[1]]
+        )
+
+        assert track.total_duration == original_duration
+        assert split_gpx.trk[0].total_duration == split_duration
+
+    def test_split_by_percentages(self) -> None:
+        """Percentages are converted independently using each route's total."""
+        points = make_points([("0", str(index)) for index in range(4)])
+        route = Route(rtept=points)
+
+        split_gpx = split_at_distances(GPX(rte=[route]), percentages=[50])
+
+        assert [len(part.rtept) for part in split_gpx.rte] == [2, 3]
+        assert sum(part.total_distance for part in split_gpx.rte) == pytest.approx(
+            route.total_distance
+        )
+
+    def test_split_percentages_are_independent_per_track(self) -> None:
+        """One track's computed cuts do not affect subsequent tracks."""
+        first_points = make_points([("0", str(index)) for index in range(4)])
+        second_points = make_points([("0", str(index)) for index in range(2)])
+        gpx = GPX(
+            trk=[
+                Track(trkseg=[TrackSegment(trkpt=first_points)]),
+                Track(trkseg=[TrackSegment(trkpt=second_points)]),
+            ]
+        )
+
+        split_gpx = split_at_distances(gpx, percentages=[50])
+
+        assert [
+            [len(segment.trkpt) for segment in track.trkseg] for track in split_gpx.trk
+        ] == [[2, 3], [1, 2]]
+
+    def test_cut_at_existing_segment_boundary_adds_no_segment(self) -> None:
+        """An existing discontinuity already provides the requested boundary."""
+        points = make_points([("0", str(index)) for index in range(5)])
+        track = Track(
+            trkseg=[
+                TrackSegment(trkpt=points[:3]),
+                TrackSegment(trkpt=points[3:]),
+            ]
+        )
+
+        split_gpx = split_at_distances(
+            GPX(trk=[track]), distances=[track.cumulative_distances[2]]
+        )
+
+        assert [len(segment.trkpt) for segment in split_gpx.trk[0].trkseg] == [3, 2]
+        assert split_gpx.trk[0].total_distance == pytest.approx(track.total_distance)
+
+    def test_cuts_at_or_beyond_total_are_ignored(self) -> None:
+        """A cut that would create an empty trailing part is ignored."""
+        points = make_points([("0", str(index)) for index in range(3)])
+        route = Route(rtept=points)
+
+        split_gpx = split_at_distances(
+            GPX(rte=[route]),
+            distances=[route.total_distance, route.total_distance + 1],
+        )
+
+        assert len(split_gpx.rte) == 1
+        assert split_gpx.rte[0].rtept == points
+
+    def test_cuts_between_same_points_collapse_to_one_boundary(self) -> None:
+        """Multiple cuts in one recorded interval do not create empty parts."""
+        points = make_points([("0", str(index)) for index in range(3)])
+        route = Route(rtept=points)
+        leg_distance = route.cumulative_distances[1]
+
+        split_gpx = split_at_distances(
+            GPX(rte=[route]),
+            distances=[leg_distance * fraction for fraction in (0.25, 0.5, 0.75)],
+        )
+
+        assert [len(part.rtept) for part in split_gpx.rte] == [1, 3]
+        assert sum(part.total_distance for part in split_gpx.rte) == pytest.approx(
+            route.total_distance
+        )
+
+    def test_empty_routes_and_segments_are_preserved(self) -> None:
+        """Splitting does not drop existing empty containers."""
+        gpx = GPX(rte=[Route()], trk=[Track(trkseg=[TrackSegment()])])
+
+        split_gpx = split_at_distances(gpx, distances=[1])
+
+        assert len(split_gpx.rte) == 1
+        assert split_gpx.rte[0].rtept == []
+        assert len(split_gpx.trk[0].trkseg) == 1
+        assert split_gpx.trk[0].trkseg[0].trkpt == []
+
+    def test_split_requires_exactly_one_cut_sequence(self, sample_gpx: GPX) -> None:
+        """Distances and percentages are mutually exclusive and required."""
+        with pytest.raises(ValueError, match="Exactly one"):
+            split_at_distances(sample_gpx)
+        with pytest.raises(ValueError, match="Exactly one"):
+            split_at_distances(sample_gpx, distances=[1], percentages=[50])
+
+    @pytest.mark.parametrize(
+        "distances",
+        [
+            [],
+            [0.0],
+            [-1.0],
+            [float("nan")],
+            [float("inf")],
+            [2.0, 1.0],
+            [1.0, 1.0],
+        ],
+    )
+    def test_split_rejects_invalid_distances(
+        self, sample_gpx: GPX, distances: list[float]
+    ) -> None:
+        """Distance cuts must be finite, positive and strictly increasing."""
+        with pytest.raises(ValueError, match="distances"):
+            split_at_distances(sample_gpx, distances=distances)
+
+    @pytest.mark.parametrize(
+        "percentages",
+        [
+            [],
+            [0.0],
+            [100.0],
+            [-1.0],
+            [float("nan")],
+            [float("inf")],
+            [60.0, 50.0],
+            [50.0, 50.0],
+        ],
+    )
+    def test_split_rejects_invalid_percentages(
+        self, sample_gpx: GPX, percentages: list[float]
+    ) -> None:
+        """Percentage cuts must be finite, ordered and between 0 and 100."""
+        with pytest.raises(ValueError, match="percentages"):
+            split_at_distances(sample_gpx, percentages=percentages)
+
+    def test_split_preserves_extensions(self, gpx_with_extensions: GPX) -> None:
+        """New routes and segments retain their source extensions."""
+        track = gpx_with_extensions.trk[0]
+
+        split_gpx = split_at_distances(
+            gpx_with_extensions, distances=[track.cumulative_distances[1]]
+        )
+
+        assert len(split_gpx.rte) == 2
+        assert all(route.extensions is not None for route in split_gpx.rte)
+        assert len(split_gpx.trk[0].trkseg) == 2
+        for segment in split_gpx.trk[0].trkseg:
+            assert segment.extensions is not None
+            assert segment.extensions.get_text("lap", namespace=CUSTOM_NS) == "1"
 
 
 class TestSimplify:
