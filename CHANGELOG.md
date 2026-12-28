@@ -8,7 +8,9 @@ The **first number** of the version is the year.
 The **second number** is incremented with each release, starting at 1 for each year.
 The **third number** is for emergencies when we need to start branches for older releases.
 
-## [Unreleased](https://github.com/sgraaf/gpx/compare/2026.4.0...HEAD)
+## [2026.5.0](https://github.com/sgraaf/gpx/compare/2026.4.0...2026.5.0) - 2026-12-28
+
+This release adds cumulative-distance tracking, distance-based cropping and splitting, and nearest-location queries for routes and tracks, with corresponding `gpx edit` and `gpx locate` commands. It also adds Python 3.15 support and a flattened `Track.points` view, alongside fixes for antimeridian simplification and decimal rounding and smoothing.
 
 ### Added
 
