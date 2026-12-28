@@ -30,6 +30,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.14.0"
 
       - name: Install Python 3.14
         run: uv python install 3.14
