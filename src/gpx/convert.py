@@ -6,7 +6,6 @@ and WKT data formats to GPX objects.
 
 from __future__ import annotations
 
-import re
 import struct
 import xml.etree.ElementTree as ET
 from decimal import Decimal
@@ -582,7 +581,7 @@ def _wkb_geometry_to_gpx(geometry: dict[str, Any], gpx_kwargs: dict[str, Any]) -
     return _geometry_to_gpx(geometry, gpx_kwargs)
 
 
-def _parse_wkt(wkt: str) -> dict[str, Any]:  # noqa: PLR0911
+def _parse_wkt(wkt: str, *, default_has_z: bool = False) -> dict[str, Any]:  # noqa: PLR0911
     """Parse WKT string into geometry dict."""
     wkt = wkt.strip()
 
@@ -597,13 +596,12 @@ def _parse_wkt(wkt: str) -> dict[str, Any]:  # noqa: PLR0911
         msg = f"Invalid WKT: {wkt}"
         raise ValueError(msg)
 
-    type_part = wkt[:paren_idx].strip().upper()
+    header = wkt[:paren_idx].strip().upper()
     coords_part = wkt[paren_idx:]
 
-    # Check for Z/M dimensions
-    has_z = " Z" in type_part or type_part.endswith("Z")
-    type_part = type_part.replace(" Z", "").replace(" M", "").replace(" ZM", "")
-    type_part = type_part.rstrip("ZM")
+    type_part = header.rstrip("ZM")
+    dimensions = header[len(type_part) :]
+    has_z = "Z" in dimensions if dimensions else default_has_z
 
     geojson_type = _wkt_type_to_geojson(type_part)
 
@@ -620,7 +618,7 @@ def _parse_wkt(wkt: str) -> dict[str, Any]:  # noqa: PLR0911
     if geojson_type == "MultiPolygon":
         return _parse_wkt_multipolygon(coords_part, has_z)
     if geojson_type == "GeometryCollection":
-        return _parse_wkt_geometrycollection(coords_part)
+        return _parse_wkt_geometrycollection(coords_part, has_z=has_z)
 
     msg = f"Unsupported WKT geometry type: {type_part}"
     raise ValueError(msg)
@@ -737,39 +735,28 @@ def _parse_wkt_multipolygon(coords_part: str, has_z: bool) -> dict[str, Any]:  #
     return {"type": "MultiPolygon", "coordinates": polygons}
 
 
-def _parse_wkt_geometrycollection(coords_part: str) -> dict[str, Any]:
+def _parse_wkt_geometrycollection(coords_part: str, *, has_z: bool) -> dict[str, Any]:
     """Parse WKT GEOMETRYCOLLECTION."""
     inner = coords_part.strip()[1:-1].strip()
-    geometries = []
+    members = []
 
-    # Split on geometry type keywords while preserving them
-    pattern = r"(POINT|LINESTRING|POLYGON|MULTIPOINT|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION)"
-    parts = re.split(pattern, inner, flags=re.IGNORECASE)
+    depth = start = 0
+    for index, char in enumerate(inner):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif char == "," and depth == 0:
+            members.append(inner[start:index])
+            start = index + 1
+    if inner:
+        members.append(inner[start:])
 
-    i = 1
-    while i < len(parts):
-        geom_type = parts[i]
-        if i + 1 < len(parts):
-            geom_coords = parts[i + 1].strip()
-            if geom_coords.startswith(","):
-                geom_coords = geom_coords[1:].strip()
-            # Find the matching parentheses
-            paren_start = geom_coords.find("(")
-            if paren_start != -1:
-                depth = 0
-                end = paren_start
-                for j, char in enumerate(geom_coords[paren_start:], paren_start):
-                    if char == "(":
-                        depth += 1
-                    elif char == ")":
-                        depth -= 1
-                        if depth == 0:
-                            end = j + 1
-                            break
-                geom_wkt = geom_type + geom_coords[:end]
-                geometries.append(_parse_wkt(geom_wkt))
-        i += 2
-
+    geometries = [
+        _parse_wkt(member, default_has_z=has_z)
+        for member in members
+        if not member.rstrip().upper().endswith("EMPTY")
+    ]
     return {"type": "GeometryCollection", "geometries": geometries}
 
 

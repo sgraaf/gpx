@@ -353,6 +353,8 @@ geojson = {"type": "Point", "coordinates": [4.9041, 52.3676]}
 gpx = from_geo_interface(geojson)
 ```
 
+When importing a WKT geometry collection, `from_wkt()` uses the collection's `Z` or `ZM` declaration for members without their own dimension marker. Z values become GPX elevations.
+
 ### Editing and merging GPX data
 
 *gpx* provides operations for editing and merging GPX data. All operations are pure: they return a new `GPX` instance and never mutate the input:
