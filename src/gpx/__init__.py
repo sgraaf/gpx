@@ -14,6 +14,7 @@ from .mixins import LocationMatch
 from .operations import (
     crop,
     crop_at_distance,
+    fill_missing_elevations,
     filter_points,
     merge,
     reduce_precision,
@@ -72,6 +73,7 @@ __all__ = [
     "crop",
     "crop_at_distance",
     "detect_format",
+    "fill_missing_elevations",
     "filter_points",
     "from_geo_interface",
     "from_string",

@@ -793,6 +793,49 @@ def simplify(gpx: GPX, tolerance: float) -> GPX:
     return _refresh_bounds(replace(gpx, rte=new_rte, trk=new_trk))
 
 
+def fill_missing_elevations(gpx: GPX) -> GPX:
+    """Fill missing elevations with the last known elevation on the same path.
+
+    Start over for each route and each track segment. Points before the
+    first known elevation and standalone waypoints are left unchanged.
+
+    Args:
+        gpx: The GPX instance to edit.
+
+    Returns:
+        A new GPX instance with missing elevations filled where possible.
+
+    Example:
+        >>> from gpx import fill_missing_elevations, read_gpx
+        >>> filled = fill_missing_elevations(read_gpx("path/to/file.gpx"))
+
+    """
+
+    def fill_points(points: list[Waypoint]) -> list[Waypoint]:
+        last: Decimal | None = None
+        filled: list[Waypoint] = []
+        for point in points:
+            if point.ele is None and last is not None:
+                filled.append(replace(point, ele=last))
+            else:
+                last = point.ele
+                filled.append(point)
+        return filled
+
+    new_rte = [replace(route, rtept=fill_points(route.rtept)) for route in gpx.rte]
+    new_trk = [
+        replace(
+            track,
+            trkseg=[
+                replace(segment, trkpt=fill_points(segment.trkpt))
+                for segment in track.trkseg
+            ],
+        )
+        for track in gpx.trk
+    ]
+    return replace(gpx, rte=new_rte, trk=new_trk)
+
+
 def smooth(
     gpx: GPX,
     *,

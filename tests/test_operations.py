@@ -1,6 +1,7 @@
 """Tests for gpx.operations module - Edit and merge operations."""
 
 import datetime as dt
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -16,6 +17,7 @@ from gpx import (
     Waypoint,
     crop,
     crop_at_distance,
+    fill_missing_elevations,
     filter_points,
     merge,
     reduce_precision,
@@ -1112,6 +1114,63 @@ class TestSimplify:
         first_point = simplified.trk[0].trkseg[0].trkpt[0]
         assert first_point.extensions is not None
         assert first_point.extensions.get_text("hr", namespace=GARMIN_TPX_NS) == "140"
+
+
+class TestFillMissingElevations:
+    """Tests for carrying the last elevation forward within a continuous path."""
+
+    def test_fill_gaps_without_changing_measurements(self) -> None:
+        points = make_points([("52", "4")] * 6)
+        points[1].ele = Decimal(0)
+        points[4].ele = Decimal("-3.125")
+        gpx = GPX(rte=[Route(rtept=points)])
+
+        filled = fill_missing_elevations(gpx)
+
+        assert [p.ele for p in filled.rte[0]] == [
+            None,
+            Decimal(0),
+            Decimal(0),
+            Decimal(0),
+            Decimal("-3.125"),
+            Decimal("-3.125"),
+        ]
+        assert gpx.rte[0].rtept[2].ele is None
+
+    def test_reset_between_paths_and_skip_waypoints(self) -> None:
+        known, missing = make_points([("52", "4"), ("53", "5")])
+        known.ele = Decimal(12)
+        gpx = GPX(
+            wpt=[known, missing],
+            rte=[Route(rtept=[known]), Route(rtept=[missing, known])],
+            trk=[
+                Track(
+                    trkseg=[
+                        TrackSegment(trkpt=[missing, known, missing]),
+                        TrackSegment(trkpt=[missing, known]),
+                    ]
+                ),
+                Track(trkseg=[TrackSegment(trkpt=[missing])]),
+            ],
+        )
+
+        filled = fill_missing_elevations(gpx)
+
+        assert filled.wpt[1].ele is None
+        assert filled.rte[1].rtept[0].ele is None
+        first, second = filled.trk[0].trkseg
+        assert [p.ele for p in first] == [None, Decimal(12), Decimal(12)]
+        assert second.trkpt[0].ele is None
+        assert filled.trk[1].trkseg[0].trkpt[0].ele is None
+
+    def test_preserve_other_point_data(self, gpx_with_extensions: GPX) -> None:
+        points = gpx_with_extensions.trk[0].trkseg[0].trkpt
+        points[1].ele = None
+
+        filled = fill_missing_elevations(gpx_with_extensions)
+
+        assert filled.trk[0].trkseg[0].trkpt[1] == replace(points[1], ele=points[0].ele)
+        assert points[1].ele is None
 
 
 class TestSmooth:

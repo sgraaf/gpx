@@ -20,6 +20,7 @@ from .mixins import _validate_location_limits
 from .operations import (
     crop,
     crop_at_distance,
+    fill_missing_elevations,
     reduce_precision,
     reverse,
     shift_time,
@@ -813,6 +814,13 @@ def _add_edit_parser(
         "(boundary points are duplicated)",
     )
 
+    edit_parser.add_argument(
+        "--fill-missing-elevations",
+        action="store_true",
+        help="Fill missing elevations with the last known value in each route "
+        "or track segment",
+    )
+
     # Simplify options
     simplify_group = edit_parser.add_argument_group(
         "simplify options", "Simplify tracks and routes"
@@ -992,6 +1000,9 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
             distances=args.split_at_distance,
             percentages=args.split_at_percentage,
         )
+
+    if args.fill_missing_elevations:
+        gpx = fill_missing_elevations(gpx)
 
     # Apply simplify
     if args.simplify is not None:

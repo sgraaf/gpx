@@ -656,6 +656,23 @@ class TestEditCommand:
         # With a huge tolerance, only the endpoints of the track remain
         assert len(gpx.trk[0].trkseg[0].trkpt) == 2
 
+    def test_edit_fill_missing_elevations(
+        self, sample_gpx: GPX, tmp_path: Path
+    ) -> None:
+        input_file = tmp_path / "input.gpx"
+        output_file = tmp_path / "output.gpx"
+        sample_gpx.trk[0].trkseg[0].trkpt[1].ele = None
+        sample_gpx.write_gpx(input_file)
+        args = ["edit", str(input_file), "-o", str(output_file)]
+
+        assert cli(args) == 0
+        assert read_gpx(output_file).trk[0].trkseg[0].trkpt[1].ele is None
+
+        assert cli([*args, "--fill-missing-elevations"]) == 0
+        points = read_gpx(output_file).trk[0].trkseg[0].trkpt
+        assert points[0].ele is not None
+        assert points[1].ele == points[0].ele
+
     def test_edit_smooth(self, sample_gpx_file: Path, tmp_path: Path) -> None:
         """Test edit with --smooth."""
         output_file = tmp_path / "output.gpx"

@@ -363,6 +363,7 @@ import datetime as dt
 from gpx import (
     crop,
     crop_at_distance,
+    fill_missing_elevations,
     filter_points,
     merge,
     read_gpx,
@@ -414,6 +415,10 @@ plan_split = split_at_distances(gpx, percentages=[5, 97])
 
 # Simplify tracks and routes (Ramer-Douglas-Peucker, tolerance in metres; handles antimeridian crossings)
 simplified = simplify(gpx, tolerance=10.0)
+
+# Carry the last known elevation forward within each route or track segment.
+# Leading gaps and standalone waypoints stay unchanged.
+filled = fill_missing_elevations(gpx)
 
 # Smooth track and route coordinates and elevations (moving average)
 smoothed = smooth(gpx, window=5)
@@ -489,6 +494,7 @@ gpx edit input.gpx -o output.gpx --strip-all-metadata
 gpx edit input.gpx -o output.gpx --split-time-gap 600
 gpx edit input.gpx -o output.gpx --split-at-distance 1000 --split-at-distance 5000
 gpx edit input.gpx -o output.gpx --split-at-percentage 5 --split-at-percentage 97
+gpx edit input.gpx -o output.gpx --fill-missing-elevations
 gpx edit input.gpx -o output.gpx --simplify 10 --smooth 5
 gpx edit input.gpx -o output.gpx --shift-time -7200
 gpx edit input.gpx -o output.gpx --strip-extensions
