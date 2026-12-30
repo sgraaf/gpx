@@ -1049,23 +1049,8 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
     if args.shift_time is not None:
         gpx = shift_time(gpx, dt.timedelta(seconds=args.shift_time))
 
-    # Apply rotation
-    if args.rotate is not None:
-        gpx = rotate(gpx, args.rotate, routes=True, tracks=True)
-    else:
-        if args.rotate_routes is not None:
-            gpx = rotate(gpx, args.rotate_routes, routes=True, tracks=False)
-        if args.rotate_tracks is not None:
-            gpx = rotate(gpx, args.rotate_tracks, routes=False, tracks=True)
-
-    # Apply reverse
-    if args.reverse:
-        gpx = reverse(gpx, routes=True, tracks=True)
-    else:
-        if args.reverse_routes:
-            gpx = reverse(gpx, routes=True, tracks=False)
-        if args.reverse_tracks:
-            gpx = reverse(gpx, routes=False, tracks=True)
+    gpx = _apply_rotation(gpx, args)
+    gpx = _apply_reverse(gpx, args)
 
     # Apply strip metadata
     gpx = _apply_strip_metadata(gpx, args)
@@ -1086,6 +1071,28 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
     gpx.write_gpx(output_path)
     print(f"Written to: {output_path}")
     return 0
+
+
+def _apply_rotation(gpx: GPX, args: argparse.Namespace) -> GPX:
+    """Apply rotation based on the command-line arguments."""
+    if args.rotate is not None:
+        return rotate(gpx, args.rotate, routes=True, tracks=True)
+    if args.rotate_routes is not None:
+        gpx = rotate(gpx, args.rotate_routes, routes=True, tracks=False)
+    if args.rotate_tracks is not None:
+        gpx = rotate(gpx, args.rotate_tracks, routes=False, tracks=True)
+    return gpx
+
+
+def _apply_reverse(gpx: GPX, args: argparse.Namespace) -> GPX:
+    """Apply reverse based on the command-line arguments."""
+    if args.reverse:
+        return reverse(gpx, routes=True, tracks=True)
+    if args.reverse_routes:
+        gpx = reverse(gpx, routes=True, tracks=False)
+    if args.reverse_tracks:
+        gpx = reverse(gpx, routes=False, tracks=True)
+    return gpx
 
 
 def _apply_strip_metadata(gpx: GPX, args: argparse.Namespace) -> GPX:
