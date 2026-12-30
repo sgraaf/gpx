@@ -124,6 +124,8 @@ class Waypoint(GeoGPXModel):
         Δφ = φ2 - φ1  # noqa: N806
         Δλ = λ2 - λ1  # noqa: N806
         a = sin(Δφ / 2) * sin(Δφ / 2) + cos(φ1) * cos(φ2) * sin(Δλ / 2) * sin(Δλ / 2)
+        # Roundoff can put the haversine intermediate just outside [0, 1].
+        a = min(1.0, max(0.0, a))
         δ = 2 * atan2(sqrt(a), sqrt(1 - a))
         return R * δ
 

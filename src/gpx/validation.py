@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 from xml.parsers import expat
 
-from .base import GPX_NAMESPACE
+from .base import GPX_NAMESPACE, XSI_NAMESPACE
 from .types import Fix, Year
 
 #: GPX 1.0 namespace (unsupported; only used to give a helpful hint).
@@ -136,9 +136,17 @@ class InvalidGPXError(ValueError):
         super().__init__(f"Invalid GPX ({count} {noun}):\n{summary}")
 
 
-#: The lexical space of ``xsd:decimal``: fixed-point notation only, so no
-#: exponents, ``NaN`` or ``Infinity``.
+#: The lexical spaces of XSD integer and decimal values.
+_XSD_INTEGER_PATTERN = re.compile(r"[+-]?[0-9]+")
 _XSD_DECIMAL_PATTERN = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)")
+
+
+def _xsd_integer(text: str) -> int | None:
+    """Parse ``text`` as an ``xsd:integer``, or return None if it isn't one."""
+    text = text.strip()
+    if not _XSD_INTEGER_PATTERN.fullmatch(text):
+        return None
+    return int(text)
 
 
 def _xsd_decimal(text: str) -> Decimal | None:
@@ -198,9 +206,8 @@ def _fix(text: str) -> tuple[Severity, str] | None:
 
 
 def _dgpsid(text: str) -> tuple[Severity, str] | None:
-    try:
-        value = int(text)
-    except ValueError:
+    value = _xsd_integer(text)
+    if value is None:
         return Severity.ERROR, f"invalid dgpsid '{text}' (not an integer)"
     if not 0 <= value <= 1023:  # noqa: PLR2004
         return Severity.ERROR, f"invalid dgpsid '{text}' (must be in [0, 1023])"
@@ -208,9 +215,8 @@ def _dgpsid(text: str) -> tuple[Severity, str] | None:
 
 
 def _non_negative_int(text: str) -> tuple[Severity, str] | None:
-    try:
-        value = int(text)
-    except ValueError:
+    value = _xsd_integer(text)
+    if value is None:
         return Severity.ERROR, f"'{text}' is not a valid integer"
     if value < 0:
         return Severity.ERROR, f"'{text}' must be a non-negative integer"
@@ -611,6 +617,24 @@ class _Validator:
                 if result is not None:
                     severity, message = result
                     self._add(severity, message, path, line)
+
+        declared = {attr.name for attr in complex_type.attrs}
+        for name in elem.attrib:
+            namespace, local = _split_tag(name)
+            if not namespace and local in declared:
+                continue
+            if namespace == XSI_NAMESPACE and local in {
+                "schemaLocation",
+                "noNamespaceSchemaLocation",
+            }:
+                continue
+            display_name = local if not namespace else name
+            self._add(
+                Severity.ERROR,
+                f"unexpected attribute '{display_name}'",
+                path,
+                line,
+            )
 
     def _validate_content(
         self, child: ET.Element, rule: ChildRule, child_path: str

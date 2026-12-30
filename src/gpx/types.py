@@ -192,12 +192,18 @@ class Year(int):
 
     def __new__(cls, value: int | str) -> Self:
         if isinstance(value, str):
+            msg = f"Invalid year value: '{value}'. Must be a year, e.g. 2004, 2004Z or 2004+02:00."
             match = _GYEAR_PATTERN.fullmatch(value.strip())
             if match is None:
-                msg = f"Invalid year value: '{value}'. Must be a year, e.g. 2004, 2004Z or 2004+02:00."
                 raise ValueError(msg)
+            timezone = match["timezone"]
+            if timezone not in (None, "Z"):
+                hours = int(timezone[1:3])
+                minutes = int(timezone[4:6])
+                if hours > 14 or minutes > 59 or (hours == 14 and minutes != 0):  # noqa: PLR2004
+                    raise ValueError(msg)
             year = super().__new__(cls, match["year"])
-            year.timezone = match["timezone"]
+            year.timezone = timezone
         else:
             year = super().__new__(cls, value)
             year.timezone = value.timezone if isinstance(value, Year) else None

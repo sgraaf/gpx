@@ -12,6 +12,8 @@ from typing import Any, ClassVar, Self
 
 from .utils import build_to_xml, parse_from_xml
 
+#: XML Schema instance namespace
+XSI_NAMESPACE = "http://www.w3.org/2001/XMLSchema-instance"
 #: GPX 1.1 namespace
 GPX_NAMESPACE = "http://www.topografix.com/GPX/1/1"
 

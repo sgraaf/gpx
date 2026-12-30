@@ -558,6 +558,35 @@ class TestWKTConversion:
         assert len(gpx.wpt) == 1
         assert not gpx.rte
 
+    @pytest.mark.parametrize(
+        "empty",
+        [
+            "POINT EMPTY",
+            "LINESTRING EMPTY",
+            "MULTIPOINT EMPTY",
+            "MULTILINESTRING EMPTY",
+            "GEOMETRYCOLLECTION EMPTY",
+            "POINT Z EMPTY",
+            "LINESTRING ZM EMPTY",
+        ],
+    )
+    def test_from_wkt_geometry_collection_skips_supported_empty_members(
+        self, empty: str
+    ) -> None:
+        gpx = from_wkt(f"GEOMETRYCOLLECTION ({empty}, POINT (4 52))")
+        assert len(gpx.wpt) == 1
+        assert not gpx.rte
+        assert not gpx.trk
+
+    @pytest.mark.parametrize(
+        "empty", ["POLYGON EMPTY", "MULTIPOLYGON EMPTY", "CIRCULARSTRING EMPTY"]
+    )
+    def test_from_wkt_geometry_collection_rejects_unsupported_empty_members(
+        self, empty: str
+    ) -> None:
+        with pytest.raises(ValueError, match="Unsupported"):
+            from_wkt(f"GEOMETRYCOLLECTION ({empty}, POINT (4 52))")
+
     def test_from_wkt_with_creator(self) -> None:
         """Test converting WKT with custom creator."""
         wkt = "POINT (13.405 52.52)"
@@ -572,6 +601,51 @@ class TestWKTConversion:
         gpx2 = from_wkt(wkt)
         assert len(gpx2.wpt) == 1
         assert float(gpx2.wpt[0].lat) == pytest.approx(float(gpx1.wpt[0].lat), rel=1e-3)
+
+    @pytest.mark.parametrize(
+        ("gpx", "expected"),
+        [
+            (GPX(rte=[Route()]), "LINESTRING EMPTY"),
+            (GPX(trk=[Track()]), "MULTILINESTRING EMPTY"),
+            (
+                GPX(trk=[Track(trkseg=[TrackSegment()])]),
+                "MULTILINESTRING (EMPTY)",
+            ),
+            (GPX(), "GEOMETRYCOLLECTION EMPTY"),
+        ],
+    )
+    def test_empty_wkt_roundtrip(self, gpx: GPX, expected: str) -> None:
+        """Empty GPX structures use valid WKT and retain their structure."""
+        assert gpx.to_wkt() == expected
+
+        parsed = from_wkt(expected)
+
+        assert parsed.to_wkt() == expected
+        assert [len(route.rtept) for route in parsed.rte] == [
+            len(route.rtept) for route in gpx.rte
+        ]
+        assert [
+            [len(segment.trkpt) for segment in track.trkseg] for track in parsed.trk
+        ] == [[len(segment.trkpt) for segment in track.trkseg] for track in gpx.trk]
+
+    @pytest.mark.parametrize(
+        "fixture", ["empty_route.gpx", "empty_track.gpx", "empty_track_segment.gpx"]
+    )
+    def test_empty_fixture_wkt_roundtrip(self, fixture: str) -> None:
+        """Existing empty route/track fixtures survive a WKT round trip."""
+        path = Path(__file__).parent / "fixtures" / "valid" / fixture
+        original = read_gpx(path)
+
+        parsed = from_wkt(original.to_wkt())
+
+        assert [len(route.rtept) for route in parsed.rte] == [
+            len(route.rtept) for route in original.rte
+        ]
+        assert [
+            [len(segment.trkpt) for segment in track.trkseg] for track in parsed.trk
+        ] == [
+            [len(segment.trkpt) for segment in track.trkseg] for track in original.trk
+        ]
 
 
 class TestWKBConversion:
@@ -594,6 +668,10 @@ class TestWKBConversion:
         wkb = gpx.to_wkb(byte_order="big")
         # Check byte order marker (big endian)
         assert wkb[0] == 0
+
+    def test_gpx_to_wkb_rejects_unknown_byte_order(self) -> None:
+        with pytest.raises(ValueError, match="byte_order"):
+            GPX().to_wkb(byte_order="bogus")
 
     def test_gpx_to_wkb_waypoint_with_elevation(self) -> None:
         """Test converting waypoint with elevation to WKB."""
@@ -862,6 +940,12 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="unexpected end of data"):
             from_wkb(wkb)
 
+    def test_from_wkb_rejects_trailing_data(self) -> None:
+        wkb = b"\x01" + struct.pack("<I", 1) + struct.pack("<dd", 4.0, 52.0)
+
+        with pytest.raises(ValueError, match="trailing data"):
+            from_wkb(wkb + b"junk")
+
     @pytest.mark.parametrize(
         "wkb",
         [
@@ -884,6 +968,33 @@ class TestErrorHandling:
         """Test that coordinates with fewer than 2 values raise ValueError."""
         with pytest.raises(ValueError, match="Invalid WKT coordinate"):
             from_wkt(wkt)
+
+    @pytest.mark.parametrize(
+        "wkt",
+        [
+            "POINT Z (4 52)",
+            "POINT Z (4 52 20 90)",
+            "POINT M (4 52)",
+            "POINT M (4 52 90 100)",
+            "POINT ZM (4 52 20)",
+            "POINT ZM (4 52 20 90 100)",
+            "POINT (4 52 20 90 100)",
+            "LINESTRING Z (4 52 20, 5 53)",
+        ],
+    )
+    def test_from_wkt_rejects_incorrect_dimensional_arity(self, wkt: str) -> None:
+        """Declared dimensions require exact ordinate counts."""
+        with pytest.raises(ValueError, match="Invalid WKT coordinate"):
+            from_wkt(wkt)
+
+    def test_from_wkt_zm_roundtrip_preserves_elevation(self) -> None:
+        """ZM input keeps Z through the GPX WKT round trip and drops only M."""
+        gpx = from_wkt("POINT ZM (4 52 20 90)")
+        assert gpx.wpt[0].ele == Decimal(20)
+
+        roundtripped = from_wkt(gpx.to_wkt())
+
+        assert roundtripped.wpt[0].ele == Decimal(20)
 
     def test_from_geo_interface_incomplete_position_raises_value_error(self) -> None:
         """Test that GeoJSON positions with fewer than 2 values raise ValueError."""

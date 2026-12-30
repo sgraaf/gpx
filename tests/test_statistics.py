@@ -388,6 +388,33 @@ class TestTrackStatistics:
         track = Track(trkseg=[TrackSegment(), TrackSegment()])
         assert track.elevation_profile == []
 
+    def test_track_elevation_profile_uses_original_cumulative_distances(self) -> None:
+        """Missing elevations preserve leading legs and segment offsets."""
+        points = [make_point(lon) for lon in (0, 1, 2, 10, 11, 12)]
+        for index, elevation in {1: 10, 3: 20, 5: 30}.items():
+            points[index].ele = Decimal(elevation)
+        track = Track(
+            trkseg=[
+                TrackSegment(trkpt=points[:3]),
+                TrackSegment(trkpt=points[3:]),
+            ]
+        )
+
+        profile = track.elevation_profile
+
+        assert [elevation for _, elevation in profile] == [
+            Decimal(10),
+            Decimal(20),
+            Decimal(30),
+        ]
+        assert [distance for distance, _ in profile] == pytest.approx(
+            [
+                track.cumulative_distances[1],
+                track.cumulative_distances[3],
+                track.cumulative_distances[5],
+            ]
+        )
+
 
 class TestTrackSegmentStatistics:
     """Tests for TrackSegment statistics properties."""
@@ -648,6 +675,25 @@ class TestRouteStatistics:
         assert geo["type"] == "Feature"
         assert geo["geometry"]["type"] == "LineString"
         assert "bbox" in geo["geometry"]
+
+    def test_route_elevation_profile_uses_original_cumulative_distances(self) -> None:
+        """Missing elevations do not reset or shortcut the measured path."""
+        points = [
+            Waypoint(lat=Latitude(lat), lon=Longitude(lon))
+            for lat, lon in [("0", "0"), ("0", "1"), ("1", "2"), ("1", "4")]
+        ]
+        points[1].ele = Decimal(10)
+        points[3].ele = Decimal(30)
+        route = Route(rtept=points)
+
+        profile = route.elevation_profile
+
+        assert [elevation for _, elevation in profile] == [Decimal(10), Decimal(30)]
+        assert [distance for distance, _ in profile] == pytest.approx(
+            [route.cumulative_distances[1], route.cumulative_distances[3]]
+        )
+        direct_distance = points[1].distance_to(points[3])
+        assert profile[1][0] > direct_distance
 
 
 class TestBoundsProperties:
