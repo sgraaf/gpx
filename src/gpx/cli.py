@@ -20,6 +20,7 @@ from .mixins import _validate_location_limits
 from .operations import (
     crop,
     crop_at_distance,
+    fill_missing_elevations,
     reduce_precision,
     reverse,
     shift_time,
@@ -813,6 +814,18 @@ def _add_edit_parser(
         "(boundary points are duplicated)",
     )
 
+    edit_parser.add_argument(
+        "--fill-missing-elevations",
+        action="store_true",
+        help="Fill missing elevations within each route or track segment",
+    )
+    edit_parser.add_argument(
+        "--fill-strategy",
+        choices=("forward", "backward", "both"),
+        help="With --fill-missing-elevations, use the previous value (forward, "
+        "default), the next value (backward), or both (forward first)",
+    )
+
     # Simplify options
     simplify_group = edit_parser.add_argument_group(
         "simplify options", "Simplify tracks and routes"
@@ -944,6 +957,10 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
     input_path: Path = args.input_file
     output_path: Path = args.output_file
 
+    if args.fill_strategy is not None and not args.fill_missing_elevations:
+        msg = "--fill-strategy requires --fill-missing-elevations"
+        raise ValueError(msg)
+
     if not input_path.exists():
         print(f"Error: File not found: {input_path}", file=sys.stderr)
         return 1
@@ -992,6 +1009,9 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
             distances=args.split_at_distance,
             percentages=args.split_at_percentage,
         )
+
+    if args.fill_missing_elevations:
+        gpx = fill_missing_elevations(gpx, strategy=args.fill_strategy or "forward")
 
     # Apply simplify
     if args.simplify is not None:

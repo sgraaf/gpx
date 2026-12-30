@@ -10,6 +10,10 @@ The **third number** is for emergencies when we need to start branches for older
 
 ## [Unreleased](https://github.com/sgraaf/gpx/compare/2026.5.0...HEAD)
 
+### Added
+
+- `fill_missing_elevations()` and `gpx edit --fill-missing-elevations` fill elevation gaps within each route or track segment. Choose `forward` (default), `backward` or `both` (forward first) with `strategy` or `--fill-strategy`.
+
 ### Fixed
 
 - Preserve elevations when importing WKT geometry collections that declare `Z` or `ZM` on the collection rather than on its members.
