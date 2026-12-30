@@ -22,6 +22,7 @@ from gpx import (
     merge,
     reduce_precision,
     reverse,
+    rotate,
     shift_time,
     simplify,
     smooth,
@@ -369,6 +370,88 @@ class TestReverse:
         assert float(reversed_gpx.trk[0].trkseg[0].trkpt[0].lat) == pytest.approx(
             float(sample_gpx.trk[0].trkseg[0].trkpt[-1].lat), rel=1e-3
         )
+
+
+class TestRotate:
+    """Tests for rotating route and track point lists."""
+
+    def test_rotate_routes_and_each_track_segment(self) -> None:
+        """Routes and segments rotate independently without changing waypoints."""
+        route_points = make_points([("0", str(index)) for index in range(4)])
+        first_segment = make_points([("1", str(index)) for index in range(3)])
+        second_segment = make_points([("2", str(index)) for index in range(2)])
+        waypoint = Waypoint(lat=Latitude("3"), lon=Longitude("3"))
+        gpx = GPX(
+            wpt=[waypoint],
+            rte=[Route(rtept=route_points)],
+            trk=[
+                Track(
+                    trkseg=[
+                        TrackSegment(trkpt=first_segment),
+                        TrackSegment(trkpt=second_segment),
+                    ]
+                )
+            ],
+        )
+
+        rotated = rotate(gpx, 1)
+
+        assert rotated.rte[0].rtept == route_points[1:] + route_points[:1]
+        assert [segment.trkpt for segment in rotated.trk[0].trkseg] == [
+            first_segment[1:] + first_segment[:1],
+            second_segment[1:] + second_segment[:1],
+        ]
+        assert rotated.wpt == [waypoint]
+        assert gpx.rte[0].rtept == route_points
+        assert gpx.trk[0].trkseg[0].trkpt == first_segment
+
+    @pytest.mark.parametrize(
+        ("offset", "expected_start"),
+        [(0, 0), (1, 1), (-1, 4), (7, 2), (-7, 3)],
+    )
+    def test_rotate_wraps_positive_and_negative_offsets(
+        self, offset: int, expected_start: int
+    ) -> None:
+        """Offsets are normalized modulo the number of points."""
+        points = make_points([("0", str(index)) for index in range(5)])
+        gpx = GPX(rte=[Route(rtept=points)])
+
+        rotated = rotate(gpx, offset)
+
+        assert rotated.rte[0].rtept == points[expected_start:] + points[:expected_start]
+
+    def test_rotate_can_select_routes_or_tracks(self, sample_gpx: GPX) -> None:
+        """Unselected containers retain their original point order."""
+        routes_only = rotate(sample_gpx, 1, routes=True, tracks=False)
+        tracks_only = rotate(sample_gpx, 1, routes=False, tracks=True)
+
+        assert (
+            routes_only.rte[0].rtept
+            == sample_gpx.rte[0].rtept[1:] + sample_gpx.rte[0].rtept[:1]
+        )
+        assert routes_only.trk[0].trkseg[0].trkpt == sample_gpx.trk[0].trkseg[0].trkpt
+        assert tracks_only.rte[0].rtept == sample_gpx.rte[0].rtept
+        assert (
+            tracks_only.trk[0].trkseg[0].trkpt
+            == sample_gpx.trk[0].trkseg[0].trkpt[1:]
+            + sample_gpx.trk[0].trkseg[0].trkpt[:1]
+        )
+        assert routes_only.rte is not sample_gpx.rte
+        assert routes_only.trk is not sample_gpx.trk
+
+    def test_rotate_handles_empty_and_single_point_lists(self) -> None:
+        """Empty and single-point lists are valid and remain unchanged."""
+        point = Waypoint(lat=Latitude("1"), lon=Longitude("2"))
+        gpx = GPX(
+            rte=[Route(), Route(rtept=[point])],
+            trk=[Track(trkseg=[TrackSegment(), TrackSegment(trkpt=[point])])],
+        )
+
+        rotated = rotate(gpx, -100)
+
+        assert rotated.rte[0].rtept == []
+        assert rotated.rte[1].rtept == [point]
+        assert [segment.trkpt for segment in rotated.trk[0].trkseg] == [[], [point]]
 
 
 class TestStripMetadata:

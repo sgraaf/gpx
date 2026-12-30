@@ -371,6 +371,7 @@ from gpx import (
     read_gpx,
     reduce_precision,
     reverse,
+    rotate,
     shift_time,
     simplify,
     smooth,
@@ -398,6 +399,9 @@ trimmed = trim(gpx, start=dt.datetime(2024, 1, 1, 10, 0, 0, tzinfo=dt.UTC))
 
 # Reverse routes and/or tracks
 reversed_gpx = reverse(gpx)
+
+# Rotate routes and track segments by a point offset (negative offsets wrap)
+rotated_gpx = rotate(gpx, offset=-100)
 
 # Strip metadata (fields)
 anonymous = strip_metadata(gpx, author=True, copyright=True)
@@ -494,6 +498,7 @@ gpx locate path/to/file.gpx 52.3730 4.8920 --json
 
 # Edit a GPX file
 gpx edit input.gpx -o output.gpx --reverse-tracks
+gpx edit input.gpx -o output.gpx --rotate -100
 gpx edit input.gpx -o output.gpx --min-lat 52.0 --max-lat 53.0
 gpx edit input.gpx -o output.gpx --crop-at-distance 20000
 gpx edit input.gpx -o output.gpx --start 2024-01-01T10:00:00 --end 2024-01-01T12:00:00

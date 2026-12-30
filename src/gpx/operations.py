@@ -365,6 +365,66 @@ def reverse(gpx: GPX, *, routes: bool = True, tracks: bool = True) -> GPX:
     return replace(gpx, rte=new_rte, trk=new_trk)
 
 
+def rotate(
+    gpx: GPX,
+    offset: int,
+    *,
+    routes: bool = True,
+    tracks: bool = True,
+) -> GPX:
+    """Rotate the points of routes and/or tracks by a point offset.
+
+    A positive offset moves the starting point forward through the point list;
+    a negative offset moves it backward. Offsets are wrapped modulo the number
+    of points, so values larger than a point list are valid. Each route and
+    each track segment is rotated independently, preserving the track's
+    segment order and structure. Waypoints are left unchanged.
+
+    Args:
+        gpx: The GPX instance to rotate.
+        offset: The number of points to rotate by (may be negative).
+        routes: Whether to rotate the routes. Defaults to True.
+        tracks: Whether to rotate the tracks. Defaults to True.
+
+    Returns:
+        A new GPX instance with the selected point lists rotated.
+
+    Example:
+        >>> from gpx import read_gpx, rotate
+        >>> gpx = read_gpx("path/to/file.gpx")
+        >>> rotated = rotate(gpx, offset=-100)
+
+    """
+
+    def rotate_points(points: list[Waypoint]) -> list[Waypoint]:
+        if not points:
+            return []
+        normalized_offset = offset % len(points)
+        return points[normalized_offset:] + points[:normalized_offset]
+
+    new_rte = list(gpx.rte)
+    new_trk = list(gpx.trk)
+
+    if routes:
+        new_rte = [
+            replace(route, rtept=rotate_points(route.rtept)) for route in gpx.rte
+        ]
+
+    if tracks:
+        new_trk = [
+            replace(
+                track,
+                trkseg=[
+                    replace(segment, trkpt=rotate_points(segment.trkpt))
+                    for segment in track.trkseg
+                ],
+            )
+            for track in gpx.trk
+        ]
+
+    return replace(gpx, rte=new_rte, trk=new_trk)
+
+
 def strip_metadata(  # noqa: PLR0913
     gpx: GPX,
     *,

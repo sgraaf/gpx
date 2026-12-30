@@ -406,6 +406,49 @@ class TestEditCommand:
             52.522, rel=1e-3
         )
 
+    def test_edit_rotate(self, sample_gpx_file: Path, tmp_path: Path) -> None:
+        """Test edit with a positive point offset."""
+        output_file = tmp_path / "output.gpx"
+
+        result = cli(
+            ["edit", str(sample_gpx_file), "-o", str(output_file), "--rotate", "1"]
+        )
+
+        assert result == 0
+        original = read_gpx(sample_gpx_file)
+        rotated = read_gpx(output_file)
+        assert rotated.rte[0].rtept == (
+            original.rte[0].rtept[1:] + original.rte[0].rtept[:1]
+        )
+        assert rotated.trk[0].trkseg[0].trkpt == (
+            original.trk[0].trkseg[0].trkpt[1:] + original.trk[0].trkseg[0].trkpt[:1]
+        )
+
+    def test_edit_rotate_tracks_with_negative_offset(
+        self, sample_gpx_file: Path, tmp_path: Path
+    ) -> None:
+        """Test rotating only tracks with a negative point offset."""
+        output_file = tmp_path / "output.gpx"
+
+        result = cli(
+            [
+                "edit",
+                str(sample_gpx_file),
+                "-o",
+                str(output_file),
+                "--rotate-tracks",
+                "-1",
+            ]
+        )
+
+        assert result == 0
+        original = read_gpx(sample_gpx_file)
+        rotated = read_gpx(output_file)
+        assert rotated.rte[0].rtept == original.rte[0].rtept
+        assert rotated.trk[0].trkseg[0].trkpt == (
+            original.trk[0].trkseg[0].trkpt[-1:] + original.trk[0].trkseg[0].trkpt[:-1]
+        )
+
     def test_edit_precision(self, sample_gpx_file: Path, tmp_path: Path) -> None:
         """Test edit with --precision."""
         output_file = tmp_path / "output.gpx"

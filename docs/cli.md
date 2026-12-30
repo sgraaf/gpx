@@ -172,7 +172,8 @@ usage: gpx edit [-h] -o <OUTPUT_FILE> [--min-lat LATITUDE]
                 [--fill-strategy {forward,backward,both}]
                 [--simplify TOLERANCE] [--smooth WINDOW]
                 [--shift-time SECONDS] [--reverse] [--reverse-routes]
-                [--reverse-tracks] [--strip-name] [--strip-desc]
+                [--reverse-tracks] [--rotate OFFSET] [--rotate-routes OFFSET]
+                [--rotate-tracks OFFSET] [--strip-name] [--strip-desc]
                 [--strip-author] [--strip-copyright] [--strip-time]
                 [--strip-keywords] [--strip-links] [--strip-all-metadata]
                 [--strip-extensions] [--precision DIGITS]
@@ -180,7 +181,7 @@ usage: gpx edit [-h] -o <OUTPUT_FILE> [--min-lat LATITUDE]
                 <INPUT_FILE>
 
 Edit a GPX file with various transformations like cropping, trimming,
-reversing, and stripping metadata.
+reversing, rotating, and stripping metadata.
 
 positional arguments:
   <INPUT_FILE>          Path to the input GPX file
@@ -263,6 +264,18 @@ reverse options:
   --reverse             Reverse all routes and tracks
   --reverse-routes      Reverse only routes
   --reverse-tracks      Reverse only tracks
+
+rotate options:
+  Rotate routes and/or tracks by a point offset
+
+  --rotate OFFSET       Rotate all routes and tracks by this many points (may
+                        be negative)
+  --rotate-routes OFFSET
+                        Rotate only routes by this many points (may be
+                        negative)
+  --rotate-tracks OFFSET
+                        Rotate only tracks by this many points (may be
+                        negative)
 
 strip options:
   Strip metadata fields
