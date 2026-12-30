@@ -581,7 +581,9 @@ def _wkb_geometry_to_gpx(geometry: dict[str, Any], gpx_kwargs: dict[str, Any]) -
     return _geometry_to_gpx(geometry, gpx_kwargs)
 
 
-def _parse_wkt(wkt: str, *, default_has_z: bool = False) -> dict[str, Any]:  # noqa: PLR0911
+def _parse_wkt(  # noqa: PLR0911
+    wkt: str, *, default_dimension: str | None = None
+) -> dict[str, Any]:
     """Parse WKT string into geometry dict."""
     wkt = wkt.strip()
 
@@ -601,24 +603,25 @@ def _parse_wkt(wkt: str, *, default_has_z: bool = False) -> dict[str, Any]:  # n
 
     type_part = header.rstrip("ZM")
     dimensions = header[len(type_part) :]
-    has_z = "Z" in dimensions if dimensions else default_has_z
+    # None means no declared dimension, so coordinate arity can imply Z.
+    dimension = dimensions or default_dimension
 
     geojson_type = _wkt_type_to_geojson(type_part)
 
     if geojson_type == "Point":
-        return _parse_wkt_point(coords_part, has_z)
+        return _parse_wkt_point(coords_part, dimension)
     if geojson_type == "LineString":
-        return _parse_wkt_linestring(coords_part, has_z)
+        return _parse_wkt_linestring(coords_part, dimension)
     if geojson_type == "Polygon":
-        return _parse_wkt_polygon(coords_part, has_z)
+        return _parse_wkt_polygon(coords_part, dimension)
     if geojson_type == "MultiPoint":
-        return _parse_wkt_multipoint(coords_part, has_z)
+        return _parse_wkt_multipoint(coords_part, dimension)
     if geojson_type == "MultiLineString":
-        return _parse_wkt_multilinestring(coords_part, has_z)
+        return _parse_wkt_multilinestring(coords_part, dimension)
     if geojson_type == "MultiPolygon":
-        return _parse_wkt_multipolygon(coords_part, has_z)
+        return _parse_wkt_multipolygon(coords_part, dimension)
     if geojson_type == "GeometryCollection":
-        return _parse_wkt_geometrycollection(coords_part, has_z=has_z)
+        return _parse_wkt_geometrycollection(coords_part, dimension=dimension)
 
     msg = f"Unsupported WKT geometry type: {type_part}"
     raise ValueError(msg)
@@ -638,69 +641,71 @@ def _wkt_type_to_geojson(wkt_type: str) -> str:
     return type_map.get(wkt_type.strip(), wkt_type)
 
 
-def _parse_wkt_coords(coords_str: str, has_z: bool) -> list[float]:  # noqa: FBT001
+def _parse_wkt_coords(coords_str: str, dimension: str | None) -> list[float]:
     """Parse a single coordinate tuple from WKT."""
     parts = coords_str.strip().split()
     if len(parts) < 2:  # noqa: PLR2004
         msg = f"Invalid WKT coordinate: {coords_str!r} (expected at least 2 values)"
         raise ValueError(msg)
     coords = [float(parts[0]), float(parts[1])]
-    if has_z and len(parts) > 2:  # noqa: PLR2004
+    if (dimension is None or "Z" in dimension) and len(parts) > 2:  # noqa: PLR2004
         coords.append(float(parts[2]))
     return coords
 
 
-def _parse_wkt_point(coords_part: str, has_z: bool) -> dict[str, Any]:  # noqa: FBT001
+def _parse_wkt_point(coords_part: str, dimension: str | None) -> dict[str, Any]:
     """Parse WKT POINT."""
     # Remove outer parentheses
     inner = coords_part.strip()[1:-1].strip()
-    coords = _parse_wkt_coords(inner, has_z)
+    coords = _parse_wkt_coords(inner, dimension)
     return {"type": "Point", "coordinates": coords}
 
 
-def _parse_wkt_linestring(coords_part: str, has_z: bool) -> dict[str, Any]:  # noqa: FBT001
+def _parse_wkt_linestring(coords_part: str, dimension: str | None) -> dict[str, Any]:
     """Parse WKT LINESTRING."""
     inner = coords_part.strip()[1:-1].strip()
-    coords = [_parse_wkt_coords(c.strip(), has_z) for c in inner.split(",")]
+    coords = [_parse_wkt_coords(c.strip(), dimension) for c in inner.split(",")]
     return {"type": "LineString", "coordinates": coords}
 
 
-def _parse_wkt_polygon(coords_part: str, has_z: bool) -> dict[str, Any]:  # noqa: FBT001
+def _parse_wkt_polygon(coords_part: str, dimension: str | None) -> dict[str, Any]:
     """Parse WKT POLYGON."""
     # Find all ring coordinates within nested parentheses
     rings = _extract_nested_coords(coords_part)
     parsed_rings = []
     for ring in rings:
-        coords = [_parse_wkt_coords(c.strip(), has_z) for c in ring.split(",")]
+        coords = [_parse_wkt_coords(c.strip(), dimension) for c in ring.split(",")]
         parsed_rings.append(coords)
     return {"type": "Polygon", "coordinates": parsed_rings}
 
 
-def _parse_wkt_multipoint(coords_part: str, has_z: bool) -> dict[str, Any]:  # noqa: FBT001
+def _parse_wkt_multipoint(coords_part: str, dimension: str | None) -> dict[str, Any]:
     """Parse WKT MULTIPOINT."""
     inner = coords_part.strip()[1:-1].strip()
     # MultiPoint can have coords like (x y, x y) or ((x y), (x y))
     if inner.startswith("("):
         # Nested format: ((x y), (x y))
         points = _extract_nested_coords(coords_part)
-        coords = [_parse_wkt_coords(p.strip(), has_z) for p in points]
+        coords = [_parse_wkt_coords(p.strip(), dimension) for p in points]
     else:
         # Simple format: (x y, x y)
-        coords = [_parse_wkt_coords(c.strip(), has_z) for c in inner.split(",")]
+        coords = [_parse_wkt_coords(c.strip(), dimension) for c in inner.split(",")]
     return {"type": "MultiPoint", "coordinates": coords}
 
 
-def _parse_wkt_multilinestring(coords_part: str, has_z: bool) -> dict[str, Any]:  # noqa: FBT001
+def _parse_wkt_multilinestring(
+    coords_part: str, dimension: str | None
+) -> dict[str, Any]:
     """Parse WKT MULTILINESTRING."""
     lines = _extract_nested_coords(coords_part)
     coords = []
     for line in lines:
-        line_coords = [_parse_wkt_coords(c.strip(), has_z) for c in line.split(",")]
+        line_coords = [_parse_wkt_coords(c.strip(), dimension) for c in line.split(",")]
         coords.append(line_coords)
     return {"type": "MultiLineString", "coordinates": coords}
 
 
-def _parse_wkt_multipolygon(coords_part: str, has_z: bool) -> dict[str, Any]:  # noqa: FBT001
+def _parse_wkt_multipolygon(coords_part: str, dimension: str | None) -> dict[str, Any]:
     """Parse WKT MULTIPOLYGON."""
     # MultiPolygon has triple-nested parentheses
     # We need to extract polygon groups first
@@ -724,7 +729,7 @@ def _parse_wkt_multipolygon(coords_part: str, has_z: bool) -> dict[str, Any]:  #
                 parsed_rings = []
                 for ring in rings:
                     coords = [
-                        _parse_wkt_coords(c.strip(), has_z) for c in ring.split(",")
+                        _parse_wkt_coords(c.strip(), dimension) for c in ring.split(",")
                     ]
                     parsed_rings.append(coords)
                 polygons.append(parsed_rings)
@@ -735,7 +740,9 @@ def _parse_wkt_multipolygon(coords_part: str, has_z: bool) -> dict[str, Any]:  #
     return {"type": "MultiPolygon", "coordinates": polygons}
 
 
-def _parse_wkt_geometrycollection(coords_part: str, *, has_z: bool) -> dict[str, Any]:
+def _parse_wkt_geometrycollection(
+    coords_part: str, *, dimension: str | None
+) -> dict[str, Any]:
     """Parse WKT GEOMETRYCOLLECTION."""
     inner = coords_part.strip()[1:-1].strip()
     members = []
@@ -753,7 +760,7 @@ def _parse_wkt_geometrycollection(coords_part: str, *, has_z: bool) -> dict[str,
         members.append(inner[start:])
 
     geometries = [
-        _parse_wkt(member, default_has_z=has_z)
+        _parse_wkt(member, default_dimension=dimension)
         for member in members
         if not member.rstrip().upper().endswith("EMPTY")
     ]
