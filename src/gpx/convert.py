@@ -580,6 +580,31 @@ def _wkb_geometry_to_gpx(geometry: dict[str, Any], gpx_kwargs: dict[str, Any]) -
     return _geometry_to_gpx(geometry, gpx_kwargs)
 
 
+def _wkt_inner(coords_part: str) -> str:
+    """Return the content inside a single outer WKT parenthesis pair."""
+    text = coords_part.strip()
+    if len(text) < 2 or text[0] != "(" or text[-1] != ")":  # noqa: PLR2004
+        msg = "Invalid WKT: expected parenthesized coordinates"
+        raise ValueError(msg)
+
+    depth = 0
+    for index, char in enumerate(text):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                msg = "Invalid WKT: unbalanced parentheses"
+                raise ValueError(msg)
+            if depth == 0 and index != len(text) - 1:
+                msg = "Invalid WKT: trailing content after coordinates"
+                raise ValueError(msg)
+    if depth != 0:
+        msg = "Invalid WKT: unbalanced parentheses"
+        raise ValueError(msg)
+    return text[1:-1].strip()
+
+
 def _split_wkt_header(header: str) -> tuple[str, str]:
     """Split a WKT header into its geometry type and dimension suffix."""
     type_part = header.rstrip("ZM")
@@ -616,6 +641,7 @@ def _parse_wkt(  # noqa: PLR0911
 
     header = wkt[:paren_idx].strip().upper()
     coords_part = wkt[paren_idx:]
+    _wkt_inner(coords_part)
 
     type_part, dimensions = _split_wkt_header(header)
     # None means no declared dimension, so coordinate arity can imply Z.
@@ -670,23 +696,27 @@ def _parse_wkt_coords(coords_str: str, dimension: str | None) -> list[float]:
             f"(expected {expected} values{dimension_text})"
         )
         raise ValueError(msg)
-    coords = [float(parts[0]), float(parts[1])]
-    if (dimension is None or "Z" in dimension) and len(parts) > 2:  # noqa: PLR2004
-        coords.append(float(parts[2]))
+    try:
+        values = [float(part) for part in parts]
+    except ValueError as exc:
+        msg = f"Invalid WKT coordinate: {coords_str!r} (not numeric)"
+        raise ValueError(msg) from exc
+    coords = values[:2]
+    if (dimension is None or "Z" in dimension) and len(values) > 2:  # noqa: PLR2004
+        coords.append(values[2])
     return coords
 
 
 def _parse_wkt_point(coords_part: str, dimension: str | None) -> dict[str, Any]:
     """Parse WKT POINT."""
-    # Remove outer parentheses
-    inner = coords_part.strip()[1:-1].strip()
+    inner = _wkt_inner(coords_part)
     coords = _parse_wkt_coords(inner, dimension)
     return {"type": "Point", "coordinates": coords}
 
 
 def _parse_wkt_linestring(coords_part: str, dimension: str | None) -> dict[str, Any]:
     """Parse WKT LINESTRING."""
-    inner = coords_part.strip()[1:-1].strip()
+    inner = _wkt_inner(coords_part)
     coords = [_parse_wkt_coords(c.strip(), dimension) for c in inner.split(",")]
     return {"type": "LineString", "coordinates": coords}
 
@@ -741,7 +771,7 @@ def _parse_wkt_multipolygon(coords_part: str, dimension: str | None) -> dict[str
     """Parse WKT MULTIPOLYGON."""
     # MultiPolygon has triple-nested parentheses
     # We need to extract polygon groups first
-    inner = coords_part.strip()[1:-1].strip()
+    inner = _wkt_inner(coords_part)
     polygons = []
 
     depth = 0
@@ -793,7 +823,7 @@ def _parse_wkt_geometrycollection(
 
 def _split_wkt_members(coords_part: str) -> list[str]:
     """Split a WKT member list at commas outside nested parentheses."""
-    inner = coords_part.strip()[1:-1].strip()
+    inner = _wkt_inner(coords_part)
     if not inner:
         msg = "Invalid WKT: empty member list"
         raise ValueError(msg)
@@ -805,6 +835,9 @@ def _split_wkt_members(coords_part: str) -> list[str]:
             depth += 1
         elif char == ")":
             depth -= 1
+            if depth < 0:
+                msg = "Invalid WKT: unbalanced parentheses"
+                raise ValueError(msg)
         elif char == "," and depth == 0:
             members.append(inner[start:index])
             start = index + 1
@@ -817,7 +850,7 @@ def _split_wkt_members(coords_part: str) -> list[str]:
 
 def _extract_nested_coords(coords_part: str) -> list[str]:
     """Extract coordinate groups from nested parentheses."""
-    inner = coords_part.strip()[1:-1].strip()
+    inner = _wkt_inner(coords_part)
     groups = []
     depth = 0
     current = []
@@ -829,6 +862,9 @@ def _extract_nested_coords(coords_part: str) -> list[str]:
                 current.append(char)
         elif char == ")":
             depth -= 1
+            if depth < 0:
+                msg = "Invalid WKT: unbalanced parentheses"
+                raise ValueError(msg)
             if depth >= 1:
                 current.append(char)
             if depth == 0 and current:

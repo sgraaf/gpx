@@ -1314,6 +1314,29 @@ class TestWKTEdgeCases:
         assert float(gpx.wpt[0].lon) == pytest.approx(13.405, rel=1e-3)
         assert float(gpx.wpt[0].lat) == pytest.approx(52.52, rel=1e-3)
 
+    @pytest.mark.parametrize(
+        "wkt",
+        [
+            "MULTIPOINT M (1 2 3),()",
+            "MULTIPOINT (1 2),()",
+            "MULTIPOINT (1 2))",
+            "MULTIPOINT ((1 2)",
+            "MULTIPOINT (1 2)(",
+            "MULTIPOINT (1 2), (3 4) junk",
+            "MULTIPOINT (1 2)) trailing",
+            "MULTIPOINT (1 2)),((3 4)",
+            "MULTILINESTRING ((1 2, 3 4)), ()",
+            "POINT (1 2))",
+            "POINT (1 2) trailing",
+            "LINESTRING (1 2, 3 4))",
+            "MULTIPOINT M (1 2 nope)",
+        ],
+    )
+    def test_from_wkt_rejects_malformed_parens_and_members(self, wkt: str) -> None:
+        """Malformed outer parentheses or member boundaries raise ValueError."""
+        with pytest.raises(ValueError, match="Invalid WKT"):
+            from_wkt(wkt)
+
     def test_from_wkt_geometrycollection_complex(self) -> None:
         """Test WKT GEOMETRYCOLLECTION with multiple geometries."""
         wkt = "GEOMETRYCOLLECTION (POINT (13.405 52.52), LINESTRING (13.405 52.52, 13.415 52.53))"
