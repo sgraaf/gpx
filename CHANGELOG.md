@@ -13,6 +13,7 @@ The **third number** is for emergencies when we need to start branches for older
 ### Fixed
 
 - Preserve elevations when importing WKT geometry collections that declare `Z` or `ZM` on the collection rather than on its members.
+- Infer elevations from the third ordinate of unmarked 3D WKT coordinates, matching [GEOS](https://libgeos.org/specifications/wkt/), including top-level geometries and geometry-collection members.
 
 ## [2026.5.0](https://github.com/sgraaf/gpx/compare/2026.4.0...2026.5.0) - 2026-12-28
 
