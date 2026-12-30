@@ -304,6 +304,17 @@ def _process_geojson_geometry(
         raise ValueError(msg)
 
 
+def _property_kwargs(
+    properties: dict[str, Any] | None, keys: tuple[str, ...]
+) -> dict[str, str]:
+    """Return non-null GeoJSON properties as strings for the given GPX fields."""
+    if not properties:
+        return {}
+    return {
+        key: str(properties[key]) for key in keys if properties.get(key) is not None
+    }
+
+
 def _coords_to_waypoint(
     coords: list[float], properties: dict[str, Any] | None
 ) -> Waypoint:
@@ -321,17 +332,7 @@ def _coords_to_waypoint(
     if ele is not None:
         kwargs["ele"] = ele
 
-    if properties:
-        if "name" in properties:
-            kwargs["name"] = str(properties["name"])
-        if "desc" in properties:
-            kwargs["desc"] = str(properties["desc"])
-        if "cmt" in properties:
-            kwargs["cmt"] = str(properties["cmt"])
-        if "sym" in properties:
-            kwargs["sym"] = str(properties["sym"])
-        if "type" in properties:
-            kwargs["type"] = str(properties["type"])
+    kwargs.update(_property_kwargs(properties, ("name", "desc", "cmt", "sym", "type")))
 
     return Waypoint(**kwargs)
 
@@ -344,15 +345,7 @@ def _coords_to_route(
 
     kwargs: dict[str, Any] = {"rtept": route_points}
 
-    if properties:
-        if "name" in properties:
-            kwargs["name"] = str(properties["name"])
-        if "desc" in properties:
-            kwargs["desc"] = str(properties["desc"])
-        if "cmt" in properties:
-            kwargs["cmt"] = str(properties["cmt"])
-        if "type" in properties:
-            kwargs["type"] = str(properties["type"])
+    kwargs.update(_property_kwargs(properties, ("name", "desc", "cmt", "type")))
 
     return Route(**kwargs)
 
@@ -368,15 +361,7 @@ def _coords_to_track(
 
     kwargs: dict[str, Any] = {"trkseg": segments}
 
-    if properties:
-        if "name" in properties:
-            kwargs["name"] = str(properties["name"])
-        if "desc" in properties:
-            kwargs["desc"] = str(properties["desc"])
-        if "cmt" in properties:
-            kwargs["cmt"] = str(properties["cmt"])
-        if "type" in properties:
-            kwargs["type"] = str(properties["type"])
+    kwargs.update(_property_kwargs(properties, ("name", "desc", "cmt", "type")))
 
     return Track(**kwargs)
 
@@ -719,15 +704,15 @@ def _parse_wkt_polygon(coords_part: str, dimension: str | None) -> dict[str, Any
 
 def _parse_wkt_multipoint(coords_part: str, dimension: str | None) -> dict[str, Any]:
     """Parse WKT MULTIPOINT."""
-    inner = coords_part.strip()[1:-1].strip()
-    # MultiPoint can have coords like (x y, x y) or ((x y), (x y))
-    if inner.startswith("("):
-        # Nested format: ((x y), (x y))
-        points = _extract_nested_coords(coords_part)
-        coords = [_parse_wkt_coords(p.strip(), dimension) for p in points]
-    else:
-        # Simple format: (x y, x y)
-        coords = [_parse_wkt_coords(c.strip(), dimension) for c in inner.split(",")]
+    coords = []
+    # MultiPoint members can be (x y), ((x y)) or EMPTY, in any position
+    for member in _split_wkt_members(coords_part):
+        point = member.strip()
+        if point.startswith("(") and point.endswith(")"):
+            point = point[1:-1].strip()
+        if point.upper() == "EMPTY":
+            continue
+        coords.append(_parse_wkt_coords(point, dimension))
     return {"type": "MultiPoint", "coordinates": coords}
 
 
