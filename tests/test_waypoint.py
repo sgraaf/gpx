@@ -184,6 +184,13 @@ class TestWaypointCalculations:
         distance = berlin_waypoint.distance_to(berlin_waypoint)
         assert distance == pytest.approx(0.0, abs=0.01)
 
+    def test_distance_to_antipodal_point(self) -> None:
+        """Roundoff in the haversine intermediate cannot break antipodal distances."""
+        start = Waypoint(lat=Latitude("-82"), lon=Longitude("-180"))
+        end = Waypoint(lat=Latitude("82"), lon=Longitude("0"))
+
+        assert start.distance_to(end) == pytest.approx(6_378_137 * 3.141592653589793)
+
     def test_distance_to_nearby_point(
         self,
         berlin_waypoint: Waypoint,

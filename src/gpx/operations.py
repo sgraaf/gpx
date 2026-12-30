@@ -209,7 +209,7 @@ def crop(
     """
 
     def is_in_bounds(point: Waypoint) -> bool:
-        lat, lon = float(point.lat), float(point.lon)
+        lat, lon = point.lat, point.lon
         if min_lat is not None and lat < min_lat:
             return False
         if max_lat is not None and lat > max_lat:
@@ -823,7 +823,7 @@ def simplify(gpx: GPX, tolerance: float) -> GPX:
         A new GPX instance with the tracks and routes simplified.
 
     Raises:
-        ValueError: If ``tolerance`` is not positive.
+        ValueError: If ``tolerance`` is not finite and positive.
 
     Example:
         >>> from gpx import read_gpx, simplify
@@ -831,8 +831,8 @@ def simplify(gpx: GPX, tolerance: float) -> GPX:
         >>> simplified = simplify(gpx, tolerance=10.0)
 
     """
-    if tolerance <= 0:
-        msg = f"tolerance must be positive, got {tolerance}"
+    if not isfinite(tolerance) or tolerance <= 0:
+        msg = f"tolerance must be finite and positive, got {tolerance}"
         raise ValueError(msg)
 
     new_rte = [
@@ -923,7 +923,8 @@ def smooth(
     Applies a centered moving average to the coordinates and/or elevations
     of route points and track points, reducing GPS noise. The window
     shrinks symmetrically near the start and end of each route and track
-    segment, so the first and last point are always left unchanged. Points
+    segment, so the first and last point are always left unchanged. Longitudes
+    are unwrapped locally across the antimeridian before averaging. Points
     without elevation are skipped during elevation smoothing (and do not
     contribute to their neighbors' averages). Waypoints are left unchanged.
 
@@ -951,6 +952,8 @@ def smooth(
         msg = f"window must be an odd integer of at least 3, got {window}"
         raise ValueError(msg)
     half = window // 2
+    half_circle = Decimal(180)
+    full_circle = Decimal(360)
 
     def smooth_points(points: list[Waypoint]) -> list[Waypoint]:
         n = len(points)
@@ -967,7 +970,20 @@ def smooth(
             new_lat, new_lon = point.lat, point.lon
             if coordinates:
                 new_lat = Latitude(str(_decimal_mean([p.lat for p in neighbors])))
-                new_lon = Longitude(str(_decimal_mean([p.lon for p in neighbors])))
+                reference_lon = point.lon
+                unwrapped_lons = [
+                    reference_lon
+                    + (p.lon - reference_lon + half_circle + full_circle) % full_circle
+                    - half_circle
+                    for p in neighbors
+                ]
+                mean_lon = _decimal_mean(unwrapped_lons)
+                new_lon = Longitude(
+                    str(
+                        (mean_lon + half_circle + full_circle) % full_circle
+                        - half_circle
+                    )
+                )
             new_ele = point.ele
             if elevations and point.ele is not None:
                 ele_values = [ele for p in neighbors if (ele := p.ele) is not None]

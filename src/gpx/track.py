@@ -7,7 +7,6 @@ describing a path, following the GPX 1.1 specification.
 from __future__ import annotations
 
 import datetime as dt
-import itertools
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, overload
@@ -161,25 +160,3 @@ class Track(PointsMixin, GeoGPXModel):
     def total_descent(self) -> Decimal:
         """The total descent of the track (in metres)."""
         return sum((trkseg.total_descent for trkseg in self.trkseg), Decimal(0))
-
-    @property
-    def elevation_profile(self) -> list[tuple[float, Decimal]]:
-        """The elevation profile of the track.
-
-        The elevation profile is a list of (distance, elevation) tuples.
-        Distance accumulates within each segment but does not include the gap
-        between consecutive segments.
-        """
-        profile: list[tuple[float, Decimal]] = []
-        distance = 0.0
-        for trkseg in self.trkseg:
-            points = trkseg._points_with_ele
-            if not points:
-                continue
-            if points[0].ele is not None:
-                profile.append((distance, points[0].ele))
-            for prev, point in itertools.pairwise(points):
-                if point.ele is not None:
-                    distance += prev.distance_to(point)
-                    profile.append((distance, point.ele))
-        return profile

@@ -42,6 +42,17 @@ EWKB_M_FLAG = 0x40000000
 #: EWKB SRID flag (a 4-byte SRID follows the geometry type)
 EWKB_SRID_FLAG = 0x20000000
 
+#: WKT geometry type names mapped to their GeoJSON equivalents
+_WKT_TYPE_MAP = {
+    "POINT": "Point",
+    "LINESTRING": "LineString",
+    "POLYGON": "Polygon",
+    "MULTIPOINT": "MultiPoint",
+    "MULTILINESTRING": "MultiLineString",
+    "MULTIPOLYGON": "MultiPolygon",
+    "GEOMETRYCOLLECTION": "GeometryCollection",
+}
+
 
 def from_string(gpx_str: str | bytes, *, strict: bool = False) -> GPX:
     """Create a GPX instance from a string.
@@ -163,11 +174,14 @@ def from_wkb(wkb: bytes, *, creator: str | None = None) -> GPX:
         gpx_kwargs["creator"] = creator
 
     try:
-        geometry, _ = _parse_wkb_geometry(wkb, 0)
+        geometry, offset = _parse_wkb_geometry(wkb, 0)
     except struct.error as e:
         # Raised when the data ends before a declared count or coordinate
         msg = "Invalid WKB: unexpected end of data"
         raise ValueError(msg) from e
+    if offset != len(wkb):
+        msg = "Invalid WKB: trailing data after geometry"
+        raise ValueError(msg)
     return _wkb_geometry_to_gpx(geometry, gpx_kwargs)
 
 
@@ -581,6 +595,26 @@ def _wkb_geometry_to_gpx(geometry: dict[str, Any], gpx_kwargs: dict[str, Any]) -
     return _geometry_to_gpx(geometry, gpx_kwargs)
 
 
+def _split_wkt_header(header: str) -> tuple[str, str]:
+    """Split a WKT header into its geometry type and dimension suffix."""
+    type_part = header.rstrip("ZM")
+    dimension = header[len(type_part) :]
+    if dimension not in {"", "Z", "M", "ZM"}:
+        msg = f"Invalid WKT dimension in header: {header!r}"
+        raise ValueError(msg)
+    return type_part.strip(), dimension
+
+
+def _parse_wkt_empty(wkt: str) -> dict[str, Any]:
+    """Parse an empty WKT geometry, rejecting unknown geometry types."""
+    upper_wkt = wkt.upper()
+    type_part, _ = _split_wkt_header(upper_wkt[: -len("EMPTY")].strip())
+    if type_part not in _WKT_TYPE_MAP:
+        msg = f"Unsupported WKT geometry type: {type_part}"
+        raise ValueError(msg)
+    return {"type": _WKT_TYPE_MAP[type_part], "coordinates": []}
+
+
 def _parse_wkt(  # noqa: PLR0911
     wkt: str, *, default_dimension: str | None = None
 ) -> dict[str, Any]:
@@ -590,19 +624,15 @@ def _parse_wkt(  # noqa: PLR0911
     # Extract geometry type
     paren_idx = wkt.find("(")
     if paren_idx == -1:
-        # Handle EMPTY geometries
-        if "EMPTY" in wkt.upper():
-            type_part = wkt.upper().replace("EMPTY", "").strip()
-            type_part = type_part.replace(" Z", "").replace(" M", "").replace(" ZM", "")
-            return {"type": _wkt_type_to_geojson(type_part), "coordinates": []}
+        if wkt.upper().endswith("EMPTY"):
+            return _parse_wkt_empty(wkt)
         msg = f"Invalid WKT: {wkt}"
         raise ValueError(msg)
 
     header = wkt[:paren_idx].strip().upper()
     coords_part = wkt[paren_idx:]
 
-    type_part = header.rstrip("ZM")
-    dimensions = header[len(type_part) :]
+    type_part, dimensions = _split_wkt_header(header)
     # None means no declared dimension, so coordinate arity can imply Z.
     dimension = dimensions or default_dimension
 
@@ -629,23 +659,31 @@ def _parse_wkt(  # noqa: PLR0911
 
 def _wkt_type_to_geojson(wkt_type: str) -> str:
     """Convert WKT type name to GeoJSON type name."""
-    type_map = {
-        "POINT": "Point",
-        "LINESTRING": "LineString",
-        "POLYGON": "Polygon",
-        "MULTIPOINT": "MultiPoint",
-        "MULTILINESTRING": "MultiLineString",
-        "MULTIPOLYGON": "MultiPolygon",
-        "GEOMETRYCOLLECTION": "GeometryCollection",
-    }
-    return type_map.get(wkt_type.strip(), wkt_type)
+    return _WKT_TYPE_MAP.get(wkt_type.strip(), wkt_type)
 
 
 def _parse_wkt_coords(coords_str: str, dimension: str | None) -> list[float]:
-    """Parse a single coordinate tuple from WKT."""
+    """Parse a coordinate tuple and enforce its declared dimensionality.
+
+    Unmarked WKT retains support for 2D, 3D and 4D coordinates. Declared Z/M
+    dimensions require three ordinates and ZM requires four.
+    """
     parts = coords_str.strip().split()
-    if len(parts) < 2:  # noqa: PLR2004
-        msg = f"Invalid WKT coordinate: {coords_str!r} (expected at least 2 values)"
+    if dimension is None:
+        expected_arities = (2, 3, 4)
+        expected = "2, 3, or 4"
+    elif dimension == "ZM":
+        expected_arities = (4,)
+        expected = "4"
+    else:
+        expected_arities = (3,)
+        expected = "3"
+    if len(parts) not in expected_arities:
+        dimension_text = f" for dimension {dimension}" if dimension else ""
+        msg = (
+            f"Invalid WKT coordinate: {coords_str!r} "
+            f"(expected {expected} values{dimension_text})"
+        )
         raise ValueError(msg)
     coords = [float(parts[0]), float(parts[1])]
     if (dimension is None or "Z" in dimension) and len(parts) > 2:  # noqa: PLR2004
@@ -697,10 +735,19 @@ def _parse_wkt_multilinestring(
     coords_part: str, dimension: str | None
 ) -> dict[str, Any]:
     """Parse WKT MULTILINESTRING."""
-    lines = _extract_nested_coords(coords_part)
     coords = []
-    for line in lines:
-        line_coords = [_parse_wkt_coords(c.strip(), dimension) for c in line.split(",")]
+    for member in _split_wkt_members(coords_part):
+        line = member.strip()
+        if line.upper() == "EMPTY":
+            coords.append([])
+            continue
+        if not line.startswith("(") or not line.endswith(")"):
+            msg = f"Invalid WKT MULTILINESTRING member: {member!r}"
+            raise ValueError(msg)
+        inner = line[1:-1].strip()
+        line_coords = [
+            _parse_wkt_coords(c.strip(), dimension) for c in inner.split(",")
+        ]
         coords.append(line_coords)
     return {"type": "MultiLineString", "coordinates": coords}
 
@@ -744,9 +791,29 @@ def _parse_wkt_geometrycollection(
     coords_part: str, *, dimension: str | None
 ) -> dict[str, Any]:
     """Parse WKT GEOMETRYCOLLECTION."""
-    inner = coords_part.strip()[1:-1].strip()
-    members = []
+    geometries = []
+    for member in _split_wkt_members(coords_part):
+        geometry = _parse_wkt(member, default_dimension=dimension)
+        if member.rstrip().upper().endswith("EMPTY") and geometry["type"] in {
+            "Point",
+            "LineString",
+            "MultiPoint",
+            "MultiLineString",
+            "GeometryCollection",
+        }:
+            continue
+        geometries.append(geometry)
+    return {"type": "GeometryCollection", "geometries": geometries}
 
+
+def _split_wkt_members(coords_part: str) -> list[str]:
+    """Split a WKT member list at commas outside nested parentheses."""
+    inner = coords_part.strip()[1:-1].strip()
+    if not inner:
+        msg = "Invalid WKT: empty member list"
+        raise ValueError(msg)
+
+    members = []
     depth = start = 0
     for index, char in enumerate(inner):
         if char == "(":
@@ -756,15 +823,11 @@ def _parse_wkt_geometrycollection(
         elif char == "," and depth == 0:
             members.append(inner[start:index])
             start = index + 1
-    if inner:
-        members.append(inner[start:])
-
-    geometries = [
-        _parse_wkt(member, default_dimension=dimension)
-        for member in members
-        if not member.rstrip().upper().endswith("EMPTY")
-    ]
-    return {"type": "GeometryCollection", "geometries": geometries}
+    if depth != 0:
+        msg = "Invalid WKT: unbalanced parentheses"
+        raise ValueError(msg)
+    members.append(inner[start:])
+    return members
 
 
 def _extract_nested_coords(coords_part: str) -> list[str]:

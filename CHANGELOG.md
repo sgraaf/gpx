@@ -17,6 +17,12 @@ The **third number** is for emergencies when we need to start branches for older
 
 ### Fixed
 
+- Clamp the haversine intermediate so floating-point roundoff cannot break distances between antipodal waypoints.
+- Reject unsupported or unknown empty WKT collection members, enforce declared WKT ordinate counts, and emit valid `EMPTY` WKT for empty routes, tracks, track segments and documents.
+- Reject trailing bytes after WKB geometries and unknown WKB output byte orders instead of silently ignoring them.
+- Smooth longitudes across the antimeridian, preserve Decimal precision in `crop()` boundary comparisons, and reject non-finite `simplify()` tolerances.
+- Calculate elevation-profile distances from the original point sequence and its cumulative distances, preserving leading legs, intermediate geometry and track-segment offsets when elevations are missing.
+- Reject unexpected XML attributes during strict validation while permitting XSI schema-location hints, enforce XSD integer lexical syntax, and validate `gYear` timezone offsets through the ±14:00 boundary.
 - Preserve elevations when importing WKT geometry collections that declare `Z` or `ZM` on the collection rather than on its members.
 - Infer elevations from the third ordinate of unmarked 3D WKT coordinates, matching [GEOS](https://libgeos.org/specifications/wkt/), including top-level geometries and geometry-collection members.
 

@@ -14,18 +14,13 @@ from dataclasses import KW_ONLY, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .base import GeoGPXModel
+from .base import GPX_NAMESPACE, XSI_NAMESPACE, GeoGPXModel
 from .extensions import Extensions  # noqa: TC001
 from .metadata import Metadata  # noqa: TC001
 from .route import Route  # noqa: TC001
 from .track import Track  # noqa: TC001
 from .utils import build_to_xml
 from .waypoint import Waypoint  # noqa: TC001
-
-#: GPX 1.1 namespace
-GPX_NAMESPACE = "http://www.topografix.com/GPX/1/1"
-#: XML Schema instance namespace
-XSI_NAMESPACE = "http://www.w3.org/2001/XMLSchema-instance"
 
 
 def _kml_add_name_desc(
@@ -66,6 +61,11 @@ def _wkt_coord(point: Waypoint, *, has_z: bool) -> str:
         ele = point.ele if point.ele is not None else 0
         return f"{point.lon} {point.lat} {ele}"
     return f"{point.lon} {point.lat}"
+
+
+def _wkt_coords(points: list[Waypoint], *, has_z: bool) -> str:
+    """Render waypoints as a comma-separated WKT coordinate sequence."""
+    return ", ".join(_wkt_coord(point, has_z=has_z) for point in points)
 
 
 def _wkb_pack_point(endian: str, point: Waypoint, *, has_z: bool) -> bytes:
@@ -364,17 +364,27 @@ class GPX(GeoGPXModel):
 
         for route in self.rte:
             has_z = any(p.ele is not None for p in route.rtept)
-            coords = ", ".join(_wkt_coord(p, has_z=has_z) for p in route.rtept)
-            geometries.append(f"{_wkt_type('LINESTRING', has_z)} ({coords})")
+            wkt_type = _wkt_type("LINESTRING", has_z)
+            if not route.rtept:
+                geometries.append(f"{wkt_type} EMPTY")
+                continue
+            coords = _wkt_coords(route.rtept, has_z=has_z)
+            geometries.append(f"{wkt_type} ({coords})")
 
         for track in self.trk:
             has_z = any(p.ele is not None for seg in track.trkseg for p in seg.trkpt)
+            wkt_type = _wkt_type("MULTILINESTRING", has_z)
+            if not track.trkseg:
+                geometries.append(f"{wkt_type} EMPTY")
+                continue
             lines = ", ".join(
-                f"({', '.join(_wkt_coord(p, has_z=has_z) for p in seg.trkpt)})"
+                (f"({_wkt_coords(seg.trkpt, has_z=has_z)})" if seg.trkpt else "EMPTY")
                 for seg in track.trkseg
             )
-            geometries.append(f"{_wkt_type('MULTILINESTRING', has_z)} ({lines})")
+            geometries.append(f"{wkt_type} ({lines})")
 
+        if not geometries:
+            return "GEOMETRYCOLLECTION EMPTY"
         if len(geometries) == 1:
             return geometries[0]
         return f"GEOMETRYCOLLECTION ({', '.join(geometries)})"
@@ -391,6 +401,9 @@ class GPX(GeoGPXModel):
         Returns:
             WKB bytes representation of the GPX data.
 
+        Raises:
+            ValueError: If ``byte_order`` is not ``"little"`` or ``"big"``.
+
         Example:
             >>> from gpx import GPX, Waypoint
             >>> from decimal import Decimal
@@ -398,6 +411,9 @@ class GPX(GeoGPXModel):
             >>> wkb = gpx.to_wkb()
 
         """
+        if byte_order not in {"little", "big"}:
+            msg = f"byte_order must be 'little' or 'big', got {byte_order!r}"
+            raise ValueError(msg)
         endian = "<" if byte_order == "little" else ">"
         byte_order_marker = b"\x01" if byte_order == "little" else b"\x00"
 

@@ -353,7 +353,7 @@ geojson = {"type": "Point", "coordinates": [4.9041, 52.3676]}
 gpx = from_geo_interface(geojson)
 ```
 
-When importing WKT, `from_wkt()` follows [GEOS](https://libgeos.org/specifications/wkt/) by inferring `Z` from a third ordinate when no dimension marker is present. For geometry collections, the collection's `Z` or `ZM` declaration also applies to members without their own marker. Z values become GPX elevations; M values do not.
+When importing WKT, `from_wkt()` follows [GEOS](https://libgeos.org/specifications/wkt/) by inferring `Z` from a third ordinate when no dimension marker is present. For geometry collections, the collection's `Z` or `ZM` declaration also applies to members without their own marker. Z values become GPX elevations; M values do not. Declared `Z` and `M` coordinates require exactly three ordinates, and `ZM` requires four; missing or excess ordinates are rejected. Empty routes, tracks, track segments and documents are written with valid WKT `EMPTY` representations.
 
 ### Editing and merging GPX data
 
@@ -432,7 +432,7 @@ backward = fill_missing_elevations(gpx, strategy="backward")
 # Fill forward first, then use the first measurement for leading gaps.
 both = fill_missing_elevations(gpx, strategy="both")
 
-# Smooth track and route coordinates and elevations (moving average)
+# Smooth coordinates and elevations (moving average; handles antimeridian crossings)
 smoothed = smooth(gpx, window=5)
 
 # Shift all point timestamps (e.g., to fix timezone mistakes or clock drift)
@@ -447,7 +447,7 @@ merged = merge([read_gpx("one.gpx"), read_gpx("two.gpx")])
 
 ### Validating against the GPX 1.1 schema
 
-*gpx* can validate GPX data against the GPX 1.1 schema, catching problems that lenient parsing silently ignores (unknown/misspelled elements, duplicates, out-of-order children, out-of-range values, and more):
+*gpx* can validate GPX data against the GPX 1.1 schema, catching problems that lenient parsing silently ignores (unknown/misspelled elements or attributes, duplicates, out-of-order children, out-of-range values, and more):
 
 ```python
 from gpx import read_gpx, validate, validate_text

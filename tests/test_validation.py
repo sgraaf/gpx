@@ -134,6 +134,30 @@ class TestRequiredAttributes:
         assert "lat" in messages
         assert "lon" in messages
 
+    @pytest.mark.parametrize("attribute", ['bogus="y"', 'xsi:bogus="y"'])
+    def test_unexpected_attribute_is_error(self, attribute: str) -> None:
+        content = (
+            '<gpx xmlns="http://www.topografix.com/GPX/1/1" '
+            'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+            f'version="1.1" creator="t" {attribute}/>'
+        )
+
+        result = validate_text(content)
+
+        assert not result.is_valid
+        assert "unexpected attribute" in _messages(result.errors)
+
+    def test_xsi_schema_location_is_allowed(self) -> None:
+        content = (
+            '<gpx xmlns="http://www.topografix.com/GPX/1/1" '
+            'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+            'version="1.1" creator="t" '
+            'xsi:schemaLocation="http://www.topografix.com/GPX/1/1 '
+            'http://www.topografix.com/GPX/1/1/gpx.xsd"/>'
+        )
+
+        assert validate_text(content).is_valid
+
 
 class TestUnknownElements:
     """Tests for unknown element detection and suggestions."""
@@ -255,6 +279,44 @@ class TestContentValidation:
     def test_issues_have_line_numbers(self) -> None:
         result = validate(INVALID_FIXTURES_DIR / "lat_too_high.gpx")
         assert all(i.line is not None for i in result.errors)
+
+    @pytest.mark.parametrize(
+        "element",
+        [
+            '<wpt lat="52" lon="4"><sat>1_0</sat></wpt>',
+            '<wpt lat="52" lon="4"><dgpsid>1_0</dgpsid></wpt>',
+            "<rte><number>1_0</number></rte>",
+            "<trk><number>1_0</number></trk>",
+        ],
+    )
+    def test_integer_with_underscore_is_error(self, element: str) -> None:
+        """Python's underscore integer syntax is not XSD integer syntax."""
+        content = (
+            '<gpx xmlns="http://www.topografix.com/GPX/1/1" '
+            f'version="1.1" creator="t">{element}</gpx>'
+        )
+
+        result = validate_text(content)
+
+        assert not result.is_valid
+        assert "integer" in _messages(result.errors)
+        with pytest.raises(InvalidGPXError):
+            from_string(content, strict=True)
+
+    def test_gyear_timezone_out_of_range_is_error(self) -> None:
+        content = (
+            '<gpx xmlns="http://www.topografix.com/GPX/1/1" '
+            'version="1.1" creator="t"><metadata>'
+            '<copyright author="ACME"><year>2004+14:01</year></copyright>'
+            "</metadata></gpx>"
+        )
+
+        result = validate_text(content)
+
+        assert not result.is_valid
+        assert "invalid year" in _messages(result.errors)
+        with pytest.raises(InvalidGPXError):
+            from_string(content, strict=True)
 
 
 class TestWarnings:
@@ -408,6 +470,21 @@ class TestStrictMode:
         content = (WARNINGS_FIXTURES_DIR / "naive_time.gpx").read_text("utf-8")
         gpx = from_string(content, strict=True)
         assert isinstance(gpx, GPX)
+
+    def test_unexpected_attribute_rejected_by_strict_entry_points(
+        self, tmp_path: Path
+    ) -> None:
+        content = (
+            '<gpx xmlns="http://www.topografix.com/GPX/1/1" '
+            'version="1.1" creator="t" bogus="y"/>'
+        )
+        path = tmp_path / "unexpected_attribute.gpx"
+        path.write_text(content, encoding="utf-8")
+
+        with pytest.raises(InvalidGPXError, match="unexpected attribute"):
+            from_string(content, strict=True)
+        with pytest.raises(InvalidGPXError, match="unexpected attribute"):
+            read_gpx(path, strict=True)
 
     def test_default_parsing_is_lenient(self) -> None:
         # Unknown elements are silently dropped without strict mode.

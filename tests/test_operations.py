@@ -143,6 +143,13 @@ class TestCrop:
         dropped = crop(sample_gpx, min_lat=53.0)
         assert len(dropped.wpt) == 0
 
+    def test_crop_preserves_decimal_boundary_precision(self) -> None:
+        """Cropping does not round a Decimal coordinate through float."""
+        point = Waypoint(lat=Latitude("1.0000000000000000001"), lon=Longitude("1"))
+        gpx = GPX(wpt=[point])
+
+        assert crop(gpx, max_lat=1.0).wpt == []
+
 
 class TestCropAtDistance:
     """Tests for cropping routes and tracks at cumulative distances."""
@@ -1104,12 +1111,15 @@ class TestSplitAtDistances:
 class TestSimplify:
     """Tests for the simplify operation."""
 
-    def test_simplify_invalid_tolerance(self, sample_gpx: GPX) -> None:
-        """A non-positive tolerance raises a ValueError."""
+    @pytest.mark.parametrize(
+        "tolerance", [0, -1.0, float("nan"), float("inf"), float("-inf")]
+    )
+    def test_simplify_invalid_tolerance(
+        self, sample_gpx: GPX, tolerance: float
+    ) -> None:
+        """Non-positive and non-finite tolerances raise a ValueError."""
         with pytest.raises(ValueError, match="tolerance"):
-            simplify(sample_gpx, 0)
-        with pytest.raises(ValueError, match="tolerance"):
-            simplify(sample_gpx, -1.0)
+            simplify(sample_gpx, tolerance)
 
     def test_simplify_drops_collinear_points(self) -> None:
         """Points on a straight line are reduced to the endpoints."""
@@ -1385,6 +1395,29 @@ class TestSmooth:
         # The mean of 0.1, 0.2 and 0.3 is exactly 0.2; averaging them as binary
         # floats gives 0.19999999999999998 instead.
         assert middle.ele == Decimal("0.2")
+
+    @pytest.mark.parametrize(
+        ("longitudes", "expected"),
+        [
+            (("179", "-179", "-178"), -179.333333333333),
+            (("-179", "179", "178"), 179.333333333333),
+            (("179", "-179", "179"), 179.666666666667),
+            (("-179", "179", "-179"), -179.666666666667),
+        ],
+    )
+    def test_smooth_averages_across_antimeridian(
+        self, longitudes: tuple[str, str, str], expected: float
+    ) -> None:
+        """Longitude averaging follows the short path across the dateline."""
+        points = make_points([("0", lon) for lon in longitudes])
+        gpx = make_track_gpx(points)
+
+        smoothed = smooth(gpx, window=3)
+        smoothed_points = smoothed.trk[0].trkseg[0].trkpt
+
+        assert float(smoothed_points[1].lon) == pytest.approx(expected)
+        assert smoothed_points[0] == points[0]
+        assert smoothed_points[-1] == points[-1]
 
 
 class TestShiftTime:

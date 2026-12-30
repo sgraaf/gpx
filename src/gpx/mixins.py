@@ -353,16 +353,13 @@ class PointsMixin:
         """The elevation profile.
 
         The elevation profile is a list of (distance, elevation) tuples.
+        Distances come from the original point sequence, so points without
+        elevations do not reset distances or shorten legs between measurements.
         """
-        points = self._points_with_ele
-        if not points:
-            return []
-        profile: list[tuple[float, Decimal]] = []
-        distance = 0.0
-        if points[0].ele is not None:
-            profile.append((distance, points[0].ele))
-        for prev, point in pairwise(points):
-            if point.ele is not None:
-                distance += prev.distance_to(point)
-                profile.append((distance, point.ele))
-        return profile
+        return [
+            (distance, point.ele)
+            for point, distance in zip(
+                self._points, self.cumulative_distances, strict=True
+            )
+            if point.ele is not None
+        ]
