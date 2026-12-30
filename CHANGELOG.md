@@ -10,6 +10,10 @@ The **third number** is for emergencies when we need to start branches for older
 
 ## [Unreleased](https://github.com/sgraaf/gpx/compare/2026.5.0...HEAD)
 
+### Fixed
+
+- Preserve elevations when importing WKT geometry collections that declare `Z` or `ZM` on the collection rather than on its members.
+
 ## [2026.5.0](https://github.com/sgraaf/gpx/compare/2026.4.0...2026.5.0) - 2026-12-28
 
 This release adds cumulative-distance tracking, distance-based cropping and splitting, and nearest-location queries for routes and tracks, with corresponding `gpx edit` and `gpx locate` commands. It also adds Python 3.15 support and a flattened `Track.points` view, alongside fixes for antimeridian simplification and decimal rounding and smoothing.

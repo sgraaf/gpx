@@ -481,6 +481,34 @@ class TestWKTConversion:
         assert len(gpx.wpt) == 1
         assert len(gpx.rte) == 1
 
+    @pytest.mark.parametrize(
+        ("wkt", "expected"),
+        [
+            (
+                "GEOMETRYCOLLECTION Z (POINT (4 52 20), LINESTRING (4 52 20, 5 53 35))",
+                [Decimal(20), Decimal(20), Decimal(35)],
+            ),
+            (
+                "GEOMETRYCOLLECTION ZM (POINT (4 52 20 90), GEOMETRYCOLLECTION ZM (LINESTRING (4 52 20 100, 5 53 35 200)))",
+                [Decimal(20), Decimal(20), Decimal(35)],
+            ),
+            (
+                "GEOMETRYCOLLECTION M (POINT M (4 52 90), LINESTRING M (4 52 100, 5 53 200))",
+                [None, None, None],
+            ),
+        ],
+    )
+    def test_from_wkt_geometry_collection_inherits_dimensions(
+        self, wkt: str, expected: list[Decimal | None]
+    ) -> None:
+        gpx = from_wkt(wkt)
+        assert [point.ele for point in [*gpx.wpt, *gpx.rte[0].rtept]] == expected
+
+    def test_from_wkt_geometry_collection_skips_empty_members(self) -> None:
+        gpx = from_wkt("GEOMETRYCOLLECTION (LINESTRING EMPTY, POINT (4 52))")
+        assert len(gpx.wpt) == 1
+        assert not gpx.rte
+
     def test_from_wkt_with_creator(self) -> None:
         """Test converting WKT with custom creator."""
         wkt = "POINT (13.405 52.52)"
