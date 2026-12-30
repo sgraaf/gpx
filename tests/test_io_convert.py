@@ -481,6 +481,83 @@ class TestWKTConversion:
         assert len(gpx.wpt) == 1
         assert len(gpx.rte) == 1
 
+    @pytest.mark.parametrize(
+        ("wkt", "expected"),
+        [
+            (
+                "GEOMETRYCOLLECTION Z (POINT (4 52 20), LINESTRING (4 52 20, 5 53 35))",
+                [Decimal(20), Decimal(20), Decimal(35)],
+            ),
+            (
+                "GEOMETRYCOLLECTION ZM (POINT (4 52 20 90), GEOMETRYCOLLECTION ZM (LINESTRING (4 52 20 100, 5 53 35 200)))",
+                [Decimal(20), Decimal(20), Decimal(35)],
+            ),
+            (
+                "GEOMETRYCOLLECTION M (POINT M (4 52 90), LINESTRING M (4 52 100, 5 53 200))",
+                [None, None, None],
+            ),
+        ],
+    )
+    def test_from_wkt_geometry_collection_inherits_dimensions(
+        self, wkt: str, expected: list[Decimal | None]
+    ) -> None:
+        gpx = from_wkt(wkt)
+        assert [point.ele for point in [*gpx.wpt, *gpx.rte[0].rtept]] == expected
+
+    @pytest.mark.parametrize(
+        ("wkt", "expected"),
+        [
+            ("POINT (4 52 20)", [Decimal(20)]),
+            ("POINT (4 52 20 90)", [Decimal(20)]),
+            (
+                "LINESTRING (4 52 20, 5 53 35)",
+                [Decimal(20), Decimal(35)],
+            ),
+            (
+                "MULTIPOINT (4 52 20, 5 53 35)",
+                [Decimal(20), Decimal(35)],
+            ),
+            (
+                "MULTIPOINT ((4 52 20), (5 53 35))",
+                [Decimal(20), Decimal(35)],
+            ),
+            (
+                "MULTILINESTRING ((4 52 20, 5 53 35))",
+                [Decimal(20), Decimal(35)],
+            ),
+            (
+                "GEOMETRYCOLLECTION (POINT (4 52 20), LINESTRING (4 52 20, 5 53 35))",
+                [Decimal(20), Decimal(20), Decimal(35)],
+            ),
+            (
+                "GEOMETRYCOLLECTION (GEOMETRYCOLLECTION (POINT (4 52 20 90)))",
+                [Decimal(20)],
+            ),
+        ],
+    )
+    def test_from_wkt_infers_elevation_without_z_marker(
+        self, wkt: str, expected: list[Decimal]
+    ) -> None:
+        gpx = from_wkt(wkt)
+        points = [*gpx.wpt]
+        points.extend(point for route in gpx.rte for point in route.rtept)
+        points.extend(
+            point
+            for track in gpx.trk
+            for segment in track.trkseg
+            for point in segment.trkpt
+        )
+        assert [point.ele for point in points] == expected
+
+    def test_from_wkt_does_not_infer_elevation_from_m(self) -> None:
+        gpx = from_wkt("POINT M (4 52 90)")
+        assert gpx.wpt[0].ele is None
+
+    def test_from_wkt_geometry_collection_skips_empty_members(self) -> None:
+        gpx = from_wkt("GEOMETRYCOLLECTION (LINESTRING EMPTY, POINT (4 52))")
+        assert len(gpx.wpt) == 1
+        assert not gpx.rte
+
     def test_from_wkt_with_creator(self) -> None:
         """Test converting WKT with custom creator."""
         wkt = "POINT (13.405 52.52)"

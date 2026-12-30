@@ -14,6 +14,11 @@ The **third number** is for emergencies when we need to start branches for older
 
 - `fill_missing_elevations()` and `gpx edit --fill-missing-elevations` fill gaps with the last known elevation within each route or track segment.
 
+### Fixed
+
+- Preserve elevations when importing WKT geometry collections that declare `Z` or `ZM` on the collection rather than on its members.
+- Infer elevations from the third ordinate of unmarked 3D WKT coordinates, matching [GEOS](https://libgeos.org/specifications/wkt/), including top-level geometries and geometry-collection members.
+
 ## [2026.5.0](https://github.com/sgraaf/gpx/compare/2026.4.0...2026.5.0) - 2026-12-28
 
 This release adds cumulative-distance tracking, distance-based cropping and splitting, and nearest-location queries for routes and tracks, with corresponding `gpx edit` and `gpx locate` commands. It also adds Python 3.15 support and a flattened `Track.points` view, alongside fixes for antimeridian simplification and decimal rounding and smoothing.
