@@ -662,6 +662,7 @@ class TestEditCommand:
         input_file = tmp_path / "input.gpx"
         output_file = tmp_path / "output.gpx"
         sample_gpx.trk[0].trkseg[0].trkpt[1].ele = None
+        sample_gpx.rte[0].rtept[0].ele = None
         sample_gpx.write_gpx(input_file)
         args = ["edit", str(input_file), "-o", str(output_file)]
 
@@ -672,6 +673,21 @@ class TestEditCommand:
         points = read_gpx(output_file).trk[0].trkseg[0].trkpt
         assert points[0].ele is not None
         assert points[1].ele == points[0].ele
+        assert read_gpx(output_file).rte[0].rtept[0].ele is None
+
+        assert cli([*args, "--fill-missing-elevations", "backward"]) == 0
+        points = read_gpx(output_file).trk[0].trkseg[0].trkpt
+        assert points[1].ele == points[2].ele
+
+        assert cli([*args, "--fill-missing-elevations", "both"]) == 0
+        filled = read_gpx(output_file)
+        points = filled.trk[0].trkseg[0].trkpt
+        assert points[1].ele == points[0].ele
+        assert filled.rte[0].rtept[0].ele == sample_gpx.rte[0].rtept[1].ele
+
+        with pytest.raises(SystemExit) as exc_info:
+            cli([*args, "--fill-missing-elevations", "unknown"])
+        assert exc_info.value.code == 2
 
     def test_edit_smooth(self, sample_gpx_file: Path, tmp_path: Path) -> None:
         """Test edit with --smooth."""

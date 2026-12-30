@@ -16,7 +16,7 @@ from dataclasses import replace
 from decimal import Decimal, localcontext
 from itertools import pairwise
 from math import cos, isfinite, pi, radians, sqrt
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from .bounds import Bounds
 from .gpx import GPX
@@ -793,33 +793,48 @@ def simplify(gpx: GPX, tolerance: float) -> GPX:
     return _refresh_bounds(replace(gpx, rte=new_rte, trk=new_trk))
 
 
-def fill_missing_elevations(gpx: GPX) -> GPX:
-    """Fill missing elevations with the last known elevation on the same path.
+def fill_missing_elevations(
+    gpx: GPX, *, strategy: Literal["forward", "backward", "both"] = "forward"
+) -> GPX:
+    """Fill missing elevations within each route and each track segment.
 
-    Start over for each route and each track segment. Points before the
-    first known elevation and standalone waypoints are left unchanged.
+    Standalone waypoints and paths with no known elevation stay unchanged.
 
     Args:
         gpx: The GPX instance to edit.
+        strategy: Use the previous elevation (``"forward"``, the default) or
+            the next elevation (``"backward"``). With ``"both"``, fill forward
+            first, then use the first measurement for any leading gaps.
 
     Returns:
         A new GPX instance with missing elevations filled where possible.
+
+    Raises:
+        ValueError: If the strategy is unknown.
 
     Example:
         >>> from gpx import fill_missing_elevations, read_gpx
         >>> filled = fill_missing_elevations(read_gpx("path/to/file.gpx"))
 
     """
+    if strategy not in ("forward", "backward", "both"):
+        msg = "Fill strategy must be 'forward', 'backward' or 'both'"
+        raise ValueError(msg)
 
     def fill_points(points: list[Waypoint]) -> list[Waypoint]:
-        last: Decimal | None = None
-        filled: list[Waypoint] = []
-        for point in points:
-            if point.ele is None and last is not None:
-                filled.append(replace(point, ele=last))
-            else:
+        filled = points.copy()
+        last = None
+        if strategy == "both":
+            last = next((p.ele for p in points if p.ele is not None), None)
+        indices = range(len(points))
+        if strategy == "backward":
+            indices = indices[::-1]
+        for i in indices:
+            point = points[i]
+            if point.ele is not None:
                 last = point.ele
-                filled.append(point)
+            elif last is not None:
+                filled[i] = replace(point, ele=last)
         return filled
 
     new_rte = [replace(route, rtept=fill_points(route.rtept)) for route in gpx.rte]

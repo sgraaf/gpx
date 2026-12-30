@@ -1117,7 +1117,24 @@ class TestSimplify:
 
 
 class TestFillMissingElevations:
-    """Tests for carrying the last elevation forward within a continuous path."""
+    """Tests for filling elevations within a continuous path."""
+
+    def test_fill_direction_and_precedence(self) -> None:
+        points = make_points([("52", "4")] * 5)
+        low, high = Decimal(0), Decimal("2.5")
+        points[1].ele, points[3].ele = low, high
+        gpx = GPX(rte=[Route(rtept=points)])
+
+        backward = fill_missing_elevations(gpx, strategy="backward")
+        both = fill_missing_elevations(gpx, strategy="both")
+
+        assert [p.ele for p in backward.rte[0]] == [low, low, high, high, None]
+        assert [p.ele for p in both.rte[0]] == [low, low, low, high, high]
+        assert [p.ele for p in points] == [None, low, None, high, None]
+
+    def test_invalid_strategy(self) -> None:
+        with pytest.raises(ValueError, match="strategy"):
+            fill_missing_elevations(GPX(), strategy="unknown")  # type: ignore[arg-type, ty:invalid-argument-type]
 
     def test_fill_gaps_without_changing_measurements(self) -> None:
         points = make_points([("52", "4")] * 6)
@@ -1162,6 +1179,14 @@ class TestFillMissingElevations:
         assert [p.ele for p in first] == [None, Decimal(12), Decimal(12)]
         assert second.trkpt[0].ele is None
         assert filled.trk[1].trkseg[0].trkpt[0].ele is None
+
+        backward = fill_missing_elevations(gpx, strategy="backward")
+        assert backward.trk[0].trkseg[0].trkpt[-1].ele is None
+
+        both = fill_missing_elevations(gpx, strategy="both")
+        assert both.wpt[1].ele is None
+        assert both.trk[0].trkseg[1].trkpt[0].ele == known.ele
+        assert both.trk[1].trkseg[0].trkpt[0].ele is None
 
     def test_preserve_other_point_data(self, gpx_with_extensions: GPX) -> None:
         points = gpx_with_extensions.trk[0].trkseg[0].trkpt

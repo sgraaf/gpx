@@ -12,7 +12,7 @@ The **third number** is for emergencies when we need to start branches for older
 
 ### Added
 
-- `fill_missing_elevations()` and `gpx edit --fill-missing-elevations` fill gaps with the last known elevation within each route or track segment.
+- `fill_missing_elevations()` and `gpx edit --fill-missing-elevations` fill elevation gaps within each route or track segment using `forward` (default), `backward` or `both` (forward first).
 
 ### Fixed
 

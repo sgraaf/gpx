@@ -422,6 +422,12 @@ simplified = simplify(gpx, tolerance=10.0)
 # Leading gaps and standalone waypoints stay unchanged.
 filled = fill_missing_elevations(gpx)
 
+# Use the next measurement instead, leaving trailing gaps unchanged.
+backward = fill_missing_elevations(gpx, strategy="backward")
+
+# Fill forward first, then use the first measurement for leading gaps.
+both = fill_missing_elevations(gpx, strategy="both")
+
 # Smooth track and route coordinates and elevations (moving average)
 smoothed = smooth(gpx, window=5)
 
@@ -497,6 +503,7 @@ gpx edit input.gpx -o output.gpx --split-time-gap 600
 gpx edit input.gpx -o output.gpx --split-at-distance 1000 --split-at-distance 5000
 gpx edit input.gpx -o output.gpx --split-at-percentage 5 --split-at-percentage 97
 gpx edit input.gpx -o output.gpx --fill-missing-elevations
+gpx edit input.gpx -o output.gpx --fill-missing-elevations both
 gpx edit input.gpx -o output.gpx --simplify 10 --smooth 5
 gpx edit input.gpx -o output.gpx --shift-time -7200
 gpx edit input.gpx -o output.gpx --strip-extensions

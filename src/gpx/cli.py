@@ -816,9 +816,11 @@ def _add_edit_parser(
 
     edit_parser.add_argument(
         "--fill-missing-elevations",
-        action="store_true",
-        help="Fill missing elevations with the last known value in each route "
-        "or track segment",
+        nargs="?",
+        const="forward",
+        choices=("forward", "backward", "both"),
+        help="Fill missing elevations in each route or track segment from the "
+        "previous value (default), the next value, or both (forward first)",
     )
 
     # Simplify options
@@ -1002,7 +1004,7 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
         )
 
     if args.fill_missing_elevations:
-        gpx = fill_missing_elevations(gpx)
+        gpx = fill_missing_elevations(gpx, strategy=args.fill_missing_elevations)
 
     # Apply simplify
     if args.simplify is not None:
