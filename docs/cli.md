@@ -168,8 +168,8 @@ usage: gpx edit [-h] -o <OUTPUT_FILE> [--min-lat LATITUDE]
                 [--max-lon LONGITUDE] [--crop-at-distance METERS]
                 [--start DATETIME] [--end DATETIME] [--split-time-gap SECONDS]
                 [--split-distance-gap METERS] [--split-at-distance METERS |
-                --split-at-percentage PERCENT]
-                [--fill-missing-elevations [{forward,backward,both}]]
+                --split-at-percentage PERCENT] [--fill-missing-elevations]
+                [--fill-strategy {forward,backward,both}]
                 [--simplify TOLERANCE] [--smooth WINDOW]
                 [--shift-time SECONDS] [--reverse] [--reverse-routes]
                 [--reverse-tracks] [--strip-name] [--strip-desc]
@@ -189,10 +189,13 @@ options:
   -h, --help            show this help message and exit
   -o, --output-file <OUTPUT_FILE>
                         Path to the output file
-  --fill-missing-elevations [{forward,backward,both}]
-                        Fill missing elevations in each route or track segment
-                        from the previous value (default), the next value, or
-                        both (forward first)
+  --fill-missing-elevations
+                        Fill missing elevations within each route or track
+                        segment
+  --fill-strategy {forward,backward,both}
+                        With --fill-missing-elevations, use the previous value
+                        (forward, default), the next value (backward), or both
+                        (forward first)
   --strict              Validate the input against the GPX 1.1 schema first;
                         print warnings and abort on schema errors
 

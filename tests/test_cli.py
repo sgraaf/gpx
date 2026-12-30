@@ -656,6 +656,24 @@ class TestEditCommand:
         # With a huge tolerance, only the endpoints of the track remain
         assert len(gpx.trk[0].trkseg[0].trkpt) == 2
 
+    @pytest.mark.parametrize("filename", ["input.gpx", "backward"])
+    def test_edit_fill_before_input(
+        self,
+        sample_gpx: GPX,
+        tmp_path: Path,
+        filename: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        output_file = tmp_path / "output.gpx"
+        sample_gpx.trk[0].trkseg[0].trkpt[1].ele = None
+        sample_gpx.write_gpx(Path(filename))
+        args = ["edit", "--fill-missing-elevations", filename, "-o", str(output_file)]
+
+        assert cli(args) == 0
+        points = read_gpx(output_file).trk[0].trkseg[0].trkpt
+        assert points[1].ele == points[0].ele
+
     def test_edit_fill_missing_elevations(
         self, sample_gpx: GPX, tmp_path: Path
     ) -> None:
@@ -675,19 +693,35 @@ class TestEditCommand:
         assert points[1].ele == points[0].ele
         assert read_gpx(output_file).rte[0].rtept[0].ele is None
 
-        assert cli([*args, "--fill-missing-elevations", "backward"]) == 0
+        fill = [*args, "--fill-missing-elevations", "--fill-strategy"]
+        assert cli([*fill, "backward"]) == 0
         points = read_gpx(output_file).trk[0].trkseg[0].trkpt
         assert points[1].ele == points[2].ele
 
-        assert cli([*args, "--fill-missing-elevations", "both"]) == 0
+        assert cli([*fill, "both"]) == 0
         filled = read_gpx(output_file)
         points = filled.trk[0].trkseg[0].trkpt
         assert points[1].ele == points[0].ele
         assert filled.rte[0].rtept[0].ele == sample_gpx.rte[0].rtept[1].ele
 
         with pytest.raises(SystemExit) as exc_info:
-            cli([*args, "--fill-missing-elevations", "unknown"])
+            cli([*fill, "unknown"])
         assert exc_info.value.code == 2
+
+    def test_edit_strategy_requires_fill(
+        self, sample_gpx_file: Path, tmp_path: Path
+    ) -> None:
+        output = tmp_path / "out.gpx"
+        args = [
+            "edit",
+            str(sample_gpx_file),
+            "-o",
+            str(output),
+            "--fill-strategy",
+            "both",
+        ]
+        assert cli(args) == 1
+        assert not output.exists()
 
     def test_edit_smooth(self, sample_gpx_file: Path, tmp_path: Path) -> None:
         """Test edit with --smooth."""

@@ -816,11 +816,14 @@ def _add_edit_parser(
 
     edit_parser.add_argument(
         "--fill-missing-elevations",
-        nargs="?",
-        const="forward",
+        action="store_true",
+        help="Fill missing elevations within each route or track segment",
+    )
+    edit_parser.add_argument(
+        "--fill-strategy",
         choices=("forward", "backward", "both"),
-        help="Fill missing elevations in each route or track segment from the "
-        "previous value (default), the next value, or both (forward first)",
+        help="With --fill-missing-elevations, use the previous value (forward, "
+        "default), the next value (backward), or both (forward first)",
     )
 
     # Simplify options
@@ -954,6 +957,10 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
     input_path: Path = args.input_file
     output_path: Path = args.output_file
 
+    if args.fill_strategy is not None and not args.fill_missing_elevations:
+        msg = "--fill-strategy requires --fill-missing-elevations"
+        raise ValueError(msg)
+
     if not input_path.exists():
         print(f"Error: File not found: {input_path}", file=sys.stderr)
         return 1
@@ -1004,7 +1011,7 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
         )
 
     if args.fill_missing_elevations:
-        gpx = fill_missing_elevations(gpx, strategy=args.fill_missing_elevations)
+        gpx = fill_missing_elevations(gpx, strategy=args.fill_strategy or "forward")
 
     # Apply simplify
     if args.simplify is not None:

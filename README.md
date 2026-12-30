@@ -502,8 +502,8 @@ gpx edit input.gpx -o output.gpx --strip-all-metadata
 gpx edit input.gpx -o output.gpx --split-time-gap 600
 gpx edit input.gpx -o output.gpx --split-at-distance 1000 --split-at-distance 5000
 gpx edit input.gpx -o output.gpx --split-at-percentage 5 --split-at-percentage 97
-gpx edit input.gpx -o output.gpx --fill-missing-elevations
-gpx edit input.gpx -o output.gpx --fill-missing-elevations both
+gpx edit --fill-missing-elevations input.gpx -o output.gpx
+gpx edit input.gpx -o output.gpx --fill-missing-elevations --fill-strategy both
 gpx edit input.gpx -o output.gpx --simplify 10 --smooth 5
 gpx edit input.gpx -o output.gpx --shift-time -7200
 gpx edit input.gpx -o output.gpx --strip-extensions
