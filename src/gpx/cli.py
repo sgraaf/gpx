@@ -23,6 +23,7 @@ from .operations import (
     fill_missing_elevations,
     reduce_precision,
     reverse,
+    rotate,
     shift_time,
     simplify,
     smooth,
@@ -703,7 +704,7 @@ def _add_edit_parser(
         "edit",
         help="Edit a GPX file with various transformations",
         description="Edit a GPX file with various transformations like cropping, "
-        "trimming, reversing, and stripping metadata.",
+        "trimming, reversing, rotating, and stripping metadata.",
     )
     edit_parser.add_argument(
         "input_file",
@@ -881,6 +882,29 @@ def _add_edit_parser(
         help="Reverse only tracks",
     )
 
+    # Rotate options
+    rotate_group = edit_parser.add_argument_group(
+        "rotate options", "Rotate routes and/or tracks by a point offset"
+    )
+    rotate_group.add_argument(
+        "--rotate",
+        type=int,
+        metavar="OFFSET",
+        help="Rotate all routes and tracks by this many points (may be negative)",
+    )
+    rotate_group.add_argument(
+        "--rotate-routes",
+        type=int,
+        metavar="OFFSET",
+        help="Rotate only routes by this many points (may be negative)",
+    )
+    rotate_group.add_argument(
+        "--rotate-tracks",
+        type=int,
+        metavar="OFFSET",
+        help="Rotate only tracks by this many points (may be negative)",
+    )
+
     # Strip metadata options
     strip_group = edit_parser.add_argument_group(
         "strip options", "Strip metadata fields"
@@ -1025,14 +1049,8 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
     if args.shift_time is not None:
         gpx = shift_time(gpx, dt.timedelta(seconds=args.shift_time))
 
-    # Apply reverse
-    if args.reverse:
-        gpx = reverse(gpx, routes=True, tracks=True)
-    else:
-        if args.reverse_routes:
-            gpx = reverse(gpx, routes=True, tracks=False)
-        if args.reverse_tracks:
-            gpx = reverse(gpx, routes=False, tracks=True)
+    gpx = _apply_rotation(gpx, args)
+    gpx = _apply_reverse(gpx, args)
 
     # Apply strip metadata
     gpx = _apply_strip_metadata(gpx, args)
@@ -1053,6 +1071,28 @@ def edit(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
     gpx.write_gpx(output_path)
     print(f"Written to: {output_path}")
     return 0
+
+
+def _apply_rotation(gpx: GPX, args: argparse.Namespace) -> GPX:
+    """Apply rotation based on the command-line arguments."""
+    if args.rotate is not None:
+        return rotate(gpx, args.rotate, routes=True, tracks=True)
+    if args.rotate_routes is not None:
+        gpx = rotate(gpx, args.rotate_routes, routes=True, tracks=False)
+    if args.rotate_tracks is not None:
+        gpx = rotate(gpx, args.rotate_tracks, routes=False, tracks=True)
+    return gpx
+
+
+def _apply_reverse(gpx: GPX, args: argparse.Namespace) -> GPX:
+    """Apply reverse based on the command-line arguments."""
+    if args.reverse:
+        return reverse(gpx, routes=True, tracks=True)
+    if args.reverse_routes:
+        gpx = reverse(gpx, routes=True, tracks=False)
+    if args.reverse_tracks:
+        gpx = reverse(gpx, routes=False, tracks=True)
+    return gpx
 
 
 def _apply_strip_metadata(gpx: GPX, args: argparse.Namespace) -> GPX:
