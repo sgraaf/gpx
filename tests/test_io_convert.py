@@ -1318,6 +1318,9 @@ class TestWKTEdgeCases:
         "wkt",
         [
             "MULTIPOINT M (1 2 3),()",
+            "MULTIPOINT ((1 2), (EMPTY))",
+            "MULTIPOINT (1 2, (3 4))",
+            "MULTIPOINT ((1 2), 3 4)",
             "MULTIPOINT (1 2),()",
             "MULTIPOINT (1 2))",
             "MULTIPOINT ((1 2)",

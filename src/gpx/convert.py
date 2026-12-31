@@ -735,14 +735,30 @@ def _parse_wkt_polygon(coords_part: str, dimension: str | None) -> dict[str, Any
 def _parse_wkt_multipoint(coords_part: str, dimension: str | None) -> dict[str, Any]:
     """Parse WKT MULTIPOINT."""
     coords = []
-    # MultiPoint members can be (x y), ((x y)) or EMPTY, in any position
+    parenthesized: bool | None = None
     for member in _split_wkt_members(coords_part):
         point = member.strip()
-        if point.startswith("(") and point.endswith(")"):
-            point = point[1:-1].strip()
         if point.upper() == "EMPTY":
             continue
-        coords.append(_parse_wkt_coords(point, dimension))
+        if not point:
+            msg = "Invalid WKT: empty MULTIPOINT member"
+            raise ValueError(msg)
+        if point.startswith("(") or point.endswith(")"):
+            inner = _wkt_inner(point)
+            if inner.upper() == "EMPTY":
+                msg = "Invalid WKT: only bare EMPTY is allowed as a MULTIPOINT member"
+                raise ValueError(msg)
+            if parenthesized is False:
+                msg = "Invalid WKT: mixed parenthesized and bare MULTIPOINT members"
+                raise ValueError(msg)
+            parenthesized = True
+            coords.append(_parse_wkt_coords(inner, dimension))
+        else:
+            if parenthesized is True:
+                msg = "Invalid WKT: mixed parenthesized and bare MULTIPOINT members"
+                raise ValueError(msg)
+            parenthesized = False
+            coords.append(_parse_wkt_coords(point, dimension))
     return {"type": "MultiPoint", "coordinates": coords}
 
 
