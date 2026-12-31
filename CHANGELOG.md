@@ -17,6 +17,7 @@ The **third number** is for emergencies when we need to start branches for older
 
 ### Fixed
 
+- Preserve `Point` elements as waypoints when reading a KML `MultiGeometry`, including nested groups and groups that also contain `LineString` elements.
 - Clamp the haversine intermediate so floating-point roundoff cannot break distances between antipodal waypoints.
 - Reject unsupported or unknown empty WKT collection members, enforce declared WKT ordinate counts, and emit valid `EMPTY` WKT for empty routes, tracks, track segments and documents.
 - Reject trailing bytes after WKB geometries and unknown WKB output byte orders instead of silently ignoring them.

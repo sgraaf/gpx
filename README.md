@@ -308,6 +308,8 @@ gpx = read_geojson("path/to/file.geojson")
 gpx = read_kml("path/to/file.kml")
 ```
 
+In a KML `MultiGeometry`, each `Point` becomes a waypoint and each `LineString` becomes a segment of the same track. The waypoints and track inherit the placemark's name and description.
+
 ### Converting between file formats
 
 *gpx* can convert files between the GPX, GeoJSON and KML file formats directly:

@@ -253,6 +253,19 @@ def _kml_namespace_prefix(root: ET.Element) -> str:
     raise ValueError(msg)
 
 
+def _append_kml_point(
+    point: ET.Element,
+    ns: str,
+    name: str | None,
+    desc: str | None,
+    waypoints: list[Waypoint],
+) -> None:
+    """Add a KML Point using its placemark's name and description."""
+    text = point.findtext(f"{ns}coordinates")
+    if text and (coords := _parse_kml_coordinates(text)):
+        waypoints.append(_kml_coords_to_waypoint(coords[0], name, desc))
+
+
 def _process_kml_placemark(  # noqa: C901
     placemark: ET.Element,
     ns: str,
@@ -270,12 +283,7 @@ def _process_kml_placemark(  # noqa: C901
     # Check for Point
     point = placemark.find(f"{ns}Point")
     if point is not None:
-        coords_elem = point.find(f"{ns}coordinates")
-        if coords_elem is not None and coords_elem.text:
-            coords = _parse_kml_coordinates(coords_elem.text)
-            if coords:
-                waypoint = _kml_coords_to_waypoint(coords[0], name, desc)
-                waypoints.append(waypoint)
+        _append_kml_point(point, ns, name, desc, waypoints)
         return
 
     # Check for LineString
@@ -289,9 +297,12 @@ def _process_kml_placemark(  # noqa: C901
                 routes.append(route)
         return
 
-    # Check for MultiGeometry containing LineStrings (for tracks)
+    # A MultiGeometry can contain both points and track segments.
     multigeom = placemark.find(f"{ns}MultiGeometry")
     if multigeom is not None:
+        for member in multigeom.iterfind(f".//{ns}Point"):
+            _append_kml_point(member, ns, name, desc, waypoints)
+
         linestrings = multigeom.findall(f".//{ns}LineString")
         if linestrings:
             segments = []
