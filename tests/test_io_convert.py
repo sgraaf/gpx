@@ -312,6 +312,49 @@ class TestKMLConversion:
         assert len(gpx.rte) == 1
         assert gpx.rte[0].name == "City Tour"
 
+    def test_read_kml_multigeometry_points(self, tmp_path: Path) -> None:
+        """Keep each point in a point-only placemark without creating a track."""
+        path = tmp_path / "stops.kml"
+        path.write_text("""<kml xmlns="http://www.opengis.net/kml/2.2">
+          <Placemark>
+            <name>Stops</name><description>Water</description>
+            <MultiGeometry>
+              <Point><coordinates>4,52,12</coordinates></Point>
+              <Point><coordinates>5,53</coordinates></Point>
+            </MultiGeometry>
+          </Placemark>
+        </kml>""")
+
+        gpx = read_kml(path)
+
+        assert [(p.lon, p.lat, p.ele) for p in gpx.wpt] == [(4, 52, 12), (5, 53, None)]
+        assert [(p.name, p.desc) for p in gpx.wpt] == [("Stops", "Water")] * 2
+        assert not gpx.trk
+
+    def test_read_kml_mixed_multigeometry(self, tmp_path: Path) -> None:
+        """Preserve nested points alongside the existing track segments."""
+        path = tmp_path / "mixed.kml"
+        path.write_text("""<kml>
+          <Placemark>
+            <MultiGeometry>
+              <LineString><coordinates>4,52 5,53</coordinates></LineString>
+              <MultiGeometry>
+                <Point><coordinates>6,54</coordinates></Point>
+                <LineString><coordinates>6,54 7,55</coordinates></LineString>
+              </MultiGeometry>
+            </MultiGeometry>
+          </Placemark>
+        </kml>""")
+
+        gpx = read_kml(path)
+
+        assert [(p.lon, p.lat) for p in gpx.wpt] == [(6, 54)]
+        assert len(gpx.trk) == 1
+        assert [[p.lon for p in seg.trkpt] for seg in gpx.trk[0].trkseg] == [
+            [4, 5],
+            [6, 7],
+        ]
+
     def test_read_kml_with_creator(self, sample_kml: str, tmp_path: Path) -> None:
         """Test reading KML with custom creator."""
         temp_file = tmp_path / "input.kml"

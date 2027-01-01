@@ -17,6 +17,7 @@ The **third number** is for emergencies when we need to start branches for older
 
 ### Fixed
 
+- Preserve `Point` elements as waypoints when reading a KML `MultiGeometry`, including nested groups and groups that also contain `LineString` elements.
 - Keep null GeoJSON properties unset and skip `EMPTY` members when converting WKT `MULTIPOINT` geometries.
 - Reject malformed WKT parentheses, non-numeric ordinates, and inconsistent `MULTIPOINT` member syntax instead of returning partial output.
 - Clamp the haversine intermediate so floating-point roundoff cannot break distances between antipodal waypoints.
