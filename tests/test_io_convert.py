@@ -1045,6 +1045,75 @@ class TestGeoJSONEdgeCases:
         assert gpx.wpt[0].name == "Test Point"
         assert gpx.wpt[0].desc == "A test point"
 
+    def test_from_geo_interface_null_properties_are_omitted(self) -> None:
+        """Test that null Feature properties are not turned into 'None' strings."""
+        fc = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [4.9, 52.3]},
+                    "properties": {
+                        "name": None,
+                        "desc": None,
+                        "cmt": None,
+                        "sym": None,
+                        "type": None,
+                    },
+                },
+                {
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [[4.9, 52.3], [5.0, 52.4]],
+                    },
+                    "properties": {
+                        "name": None,
+                        "desc": None,
+                        "cmt": None,
+                        "type": None,
+                    },
+                },
+                {
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "MultiLineString",
+                        "coordinates": [[[4.9, 52.3], [5.0, 52.4]]],
+                    },
+                    "properties": {
+                        "name": None,
+                        "desc": None,
+                        "cmt": None,
+                        "type": None,
+                    },
+                },
+            ],
+        }
+        gpx = from_geo_interface(fc)
+        assert gpx.wpt[0].name is None
+        assert gpx.wpt[0].desc is None
+        assert gpx.wpt[0].cmt is None
+        assert gpx.wpt[0].sym is None
+        assert gpx.wpt[0].type is None
+        assert gpx.rte[0].name is None
+        assert gpx.rte[0].desc is None
+        assert gpx.trk[0].name is None
+        assert gpx.trk[0].desc is None
+
+    def test_from_geo_interface_keeps_non_null_properties_beside_null_ones(
+        self,
+    ) -> None:
+        """Test that non-null properties still convert when sibling values are null."""
+        feature = {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [4.9, 52.3]},
+            "properties": {"name": "Kept", "desc": None, "sym": "Flag"},
+        }
+        gpx = from_geo_interface(feature)
+        assert gpx.wpt[0].name == "Kept"
+        assert gpx.wpt[0].desc is None
+        assert gpx.wpt[0].sym == "Flag"
+
     def test_from_geo_interface_geometry_collection(self) -> None:
         """Test converting GeoJSON GeometryCollection to GPX."""
         gc = {
@@ -1228,6 +1297,48 @@ class TestWKTEdgeCases:
         wkt = "MULTIPOINT (13.405 52.52, 13.415 52.53)"
         gpx = from_wkt(wkt)
         assert len(gpx.wpt) == 2
+
+    @pytest.mark.parametrize(
+        "wkt",
+        [
+            "MULTIPOINT ((13.405 52.52), EMPTY)",
+            "MULTIPOINT (EMPTY, (13.405 52.52))",
+            "MULTIPOINT (13.405 52.52, EMPTY)",
+            "MULTIPOINT (EMPTY, 13.405 52.52)",
+        ],
+    )
+    def test_from_wkt_multipoint_skips_empty_members(self, wkt: str) -> None:
+        """Test WKT MULTIPOINT skips EMPTY members in any position."""
+        gpx = from_wkt(wkt)
+        assert len(gpx.wpt) == 1
+        assert float(gpx.wpt[0].lon) == pytest.approx(13.405, rel=1e-3)
+        assert float(gpx.wpt[0].lat) == pytest.approx(52.52, rel=1e-3)
+
+    @pytest.mark.parametrize(
+        "wkt",
+        [
+            "MULTIPOINT M (1 2 3),()",
+            "MULTIPOINT ((1 2), (EMPTY))",
+            "MULTIPOINT (1 2, (3 4))",
+            "MULTIPOINT ((1 2), 3 4)",
+            "MULTIPOINT (1 2),()",
+            "MULTIPOINT (1 2))",
+            "MULTIPOINT ((1 2)",
+            "MULTIPOINT (1 2)(",
+            "MULTIPOINT (1 2), (3 4) junk",
+            "MULTIPOINT (1 2)) trailing",
+            "MULTIPOINT (1 2)),((3 4)",
+            "MULTILINESTRING ((1 2, 3 4)), ()",
+            "POINT (1 2))",
+            "POINT (1 2) trailing",
+            "LINESTRING (1 2, 3 4))",
+            "MULTIPOINT M (1 2 nope)",
+        ],
+    )
+    def test_from_wkt_rejects_malformed_parens_and_members(self, wkt: str) -> None:
+        """Malformed outer parentheses or member boundaries raise ValueError."""
+        with pytest.raises(ValueError, match="Invalid WKT"):
+            from_wkt(wkt)
 
     def test_from_wkt_geometrycollection_complex(self) -> None:
         """Test WKT GEOMETRYCOLLECTION with multiple geometries."""
