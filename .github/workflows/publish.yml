@@ -53,7 +53,7 @@ jobs:
       - name: Verify PyPI release
         env:
           TAG: ${{ github.ref_name }}
-        run: curl --fail --silent --show-error "https://pypi.org/pypi/dominion-setup/$TAG/json" --output /dev/null
+        run: curl --fail --silent --show-error "https://pypi.org/pypi/gpx/$TAG/json" --output /dev/null
 
   github-release:
     needs: [publish]
